@@ -1,12 +1,14 @@
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
 
 class DatabaseManager:
     def __init__(self):
-        # Carica le variabili d'ambiente
-        load_dotenv()
+        # Carica le variabili d'ambiente dal file .env della cartella del database
+        env_path = Path(__file__).resolve().with_name(".env")
+        load_dotenv(env_path)
         
         # Recupera le credenziali
         self.user = os.getenv("DB_USER")
@@ -16,7 +18,7 @@ class DatabaseManager:
         self.name = os.getenv("DB_NAME")
         
         # Costruisce la stringa di connessione
-        self.database_url = f"postgresql://{self.user}:{self.password}@{self.host}:{self.port}/{self.name}"
+        self.database_url = f"postgresql+psycopg2://{self.user}:{self.password}@{self.host}:{self.port}/{self.name}"
         
         # Crea il motore di SQLAlchemy e la fabbrica di sessioni
         self.engine = create_engine(self.database_url)
