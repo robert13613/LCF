@@ -1,38 +1,27 @@
 import os
 import re
+import sys
+from pathlib import Path
 from datetime import date, datetime, timezone
 from typing import List, Optional, Literal
-from fastapi import FastAPI, APIRouter, Depends, File, Form, Query, Request, UploadFile
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, text
-from sqlalchemy.orm import sessionmaker, Session
-from dotenv import load_dotenv
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
+# Assicura che Python trovi la cartella CollegamentoDB anche se avviato da sottocartelle
+sys.path.append(str(Path(__file__).resolve().parents[1]))
 
-load_dotenv()
+from CollegamentoDB.collegamentoDB import db
 
-DB_USER = os.getenv("DB_USER")
-DB_PASSWORD = os.getenv("DB_PASSWORD")
-DB_HOST = os.getenv("DB_HOST")
-DB_PORT = os.getenv("DB_PORT")
-DB_NAME = os.getenv("DB_NAME")
-
-DATABASE_URL = f"postgresql+psycopg2://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
-
-
-engine = create_engine(DATABASE_URL)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-app = FastAPI(title="Buby Solidale – API", version="0.2.0-bozza")
 
 def get_db():
-    db = SessionLocal()
+    sessione = db.get_session()
     try:
-        yield db
+        yield sessione
     finally:
-        db.close()
+        sessione.close()
+
 
 class ApiError(Exception):
     def __init__(self, status_code: int, codice: str, messaggio: str):
@@ -40,31 +29,10 @@ class ApiError(Exception):
         self.codice = codice
         self.messaggio = messaggio
 
-@app.exception_handler(ApiError)
-async def api_error_handler(request: Request, exc: ApiError):
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={"errore": {"codice": exc.codice, "messaggio": exc.messaggio}}
-    )
-
-@app.exception_handler(RequestValidationError)
-async def validation_error_handler(request: Request, exc: RequestValidationError):
-    errors = exc.errors()
-    is_body = any(err["loc"][0] == "body" for err in errors if err.get("loc"))
-    dettagli = "; ".join([f"{err['loc'][-1]}: {err['msg']}" for err in errors])
-    if is_body:
-        return JSONResponse(
-            status_code=422,
-            content={"errore": {"codice": "dati_non_validi", "messaggio": dettagli}}
-        )
-    return JSONResponse(
-        status_code=400,
-        content={"errore": {"codice": "parametro_non_valido", "messaggio": dettagli}}
-    )
-
 
 class NuovaSostituzione(BaseModel):
     sostituto_id: str = Field(..., pattern=r"^V\d{3}$")
+
 
 class NuovoFeedback(BaseModel):
     ruolo_autore: Literal["volontario", "beneficiario", "donatore", "visitatore"]
@@ -72,11 +40,13 @@ class NuovoFeedback(BaseModel):
     voto: int = Field(..., ge=1, le=5)
     commento: Optional[str] = Field(None, max_length=2000)
 
+
 class RigaNuovaDonazione(BaseModel):
     categoria_id: int
     prodotto: str = Field(..., min_length=1, max_length=200)
     quantita: float = Field(..., gt=0)
     unita: Literal["kg", "pz"]
+
 
 class NuovaDonazione(BaseModel):
     donatore_id: str = Field(..., pattern=r"^D\d{3}$")
@@ -108,6 +78,7 @@ def risolvi_settimana(db: Session, settimana: Optional[date]) -> date:
         return date.fromordinal(oggi.toordinal() - oggi.weekday())
     return ultima
 
+
 def verifica_punto(db: Session, punto_id: str):
     esiste = db.execute(
         text("SELECT 1 FROM solidale.punto_ritiro WHERE id = :p;"),
@@ -115,6 +86,7 @@ def verifica_punto(db: Session, punto_id: str):
     ).scalar()
     if not esiste:
         raise ApiError(404, "non_trovato", f"Il punto {punto_id} non esiste.")
+
 
 def anonimizza_testo(testo: Optional[str]) -> Optional[str]:
     if not testo:
@@ -140,7 +112,9 @@ def anonimizza_testo(testo: Optional[str]) -> Optional[str]:
     )
     return testo
 
+
 api = APIRouter(prefix="/api")
+
 
 @api.get("/anagrafiche", tags=["Comuni"])
 def leggi_anagrafiche(db: Session = Depends(get_db)):
@@ -170,6 +144,7 @@ def leggi_anagrafiche(db: Session = Depends(get_db)):
             "ultima": date_bounds["ultima"].isoformat() if date_bounds and date_bounds["ultima"] else None
         }
     }
+
 
 @api.get("/scadenze", tags=["Scadenze"])
 def leggi_scadenze(
@@ -254,6 +229,7 @@ def leggi_scadenze(
         } if prev else None
     }
 
+
 @api.get("/trasferimenti", tags=["Scadenze"])
 def leggi_trasferimenti(
     punto: Optional[str] = Query(None, pattern=r"^PR\d{2}$"),
@@ -309,6 +285,7 @@ def leggi_trasferimenti(
         "settimana": sett.isoformat(),
         "trasferimenti": trasferimenti
     }
+
 
 @api.get("/turni", tags=["Turni"])
 def leggi_turni(
@@ -402,6 +379,7 @@ def leggi_turni(
         "turni": lista_turni
     }
 
+
 @api.get("/assegnazioni/{assegnazione_id}/sostituti", tags=["Turni"])
 def leggi_sostituti(
     assegnazione_id: str,
@@ -454,6 +432,7 @@ def leggi_sostituti(
             for s in sostituti_raw
         ]
     }
+
 
 @api.post("/assegnazioni/{assegnazione_id}/sostituzione", tags=["Turni"])
 def registra_sostituzione(
@@ -535,6 +514,7 @@ def registra_sostituzione(
         "probabilita_scoperto": prob,
         "rischio": rischio
     }
+
 
 @api.get("/impatto", tags=["Impatto"])
 def leggi_impatto(
@@ -632,6 +612,7 @@ def leggi_impatto(
             ]
         }
     }
+
 
 @api.get("/messaggi", tags=["Messaggi"])
 def leggi_messaggi(
@@ -758,6 +739,7 @@ def leggi_messaggi(
         "messaggi": messaggi
     }
 
+
 @api.post("/feedback", status_code=201, tags=["Messaggi"])
 def invia_feedback(
     body: NuovoFeedback,
@@ -795,6 +777,7 @@ def invia_feedback(
         "id": new_id,
         "ricevuto_il": ora_ricezione.isoformat()
     }
+
 
 @api.post("/donazioni", status_code=201, tags=["Donazioni"])
 def crea_donazione(
@@ -907,6 +890,7 @@ def crea_donazione(
         "righe": righe_calcolate
     }
 
+
 @api.post("/caricamenti", status_code=202, tags=["Caricamenti"])
 async def carica_file(
     tipo: Literal["giacenze", "scarti"] = Form(...),
@@ -957,6 +941,7 @@ async def carica_file(
         "errori": []
     }
 
+
 @api.get("/caricamenti", tags=["Caricamenti"])
 def leggi_caricamenti(
     limite: int = Query(10, ge=1, le=50),
@@ -996,5 +981,3 @@ def leggi_caricamenti(
         "ultimo_aggiornamento": ultimo_agg.isoformat() if ultimo_agg else None,
         "caricamenti": lista
     }
-
-app.include_router(api)
