@@ -1,0 +1,158 @@
+# Modulo Server Web – Buby Solidale (`backend/server/`)
+
+Questa cartella contiene la logica delle API REST dell'applicazione **Buby Solidale** (`v0.2.0-bozza`), separata dall'entry point `backend/main.py` per mantenere il codice modulare e pronto per il deploy su cloud (Microsoft Azure).
+
+---
+
+## 1. Contenuto e Integrazione Architetturale
+
+```text
+backend/server/
+├── server_web.py    # Definizione dell'APIRouter (/api), modelli Pydantic, query SQL e logica di business
+└── README.md        # Documentazione tecnica del modulo server
+```
+
+### Collegamento con gli altri moduli
+- **Entry Point (`backend/main.py`):** importa `api` e `ApiError` da `server.server_web` e monta le rotte tramite `app.include_router(server_web_router)`. La gestione globale delle eccezioni (`ApiError` e `RequestValidationError`) e il `CORSMiddleware` risiedono in `main.py`.
+- **Database (`backend/CollegamentoDB/collegamentoDB.py`):** `server_web.py` importa l'istanza `db` (`DatabaseManager`) ed espone la dependency `get_db()`, che apre una sessione SQLAlchemy (`db.get_session()`) per ogni richiesta HTTP e la chiude automaticamente al termine.
+- **Schema Database:** tutte le query operano sulle tabelle e sulle viste dello schema PostgreSQL **`solidale`**.
+
+---
+
+## 2. Funzioni di Supporto e Sicurezza (`server_web.py`)
+
+| Funzione | Firma | Funzionamento |
+| :--- | :--- | :--- |
+| **`get_db`** | `get_db() -> Generator[Session]` | Dependency FastAPI (`Depends(get_db)`) che fornisce una sessione attiva verso PostgreSQL e ne garantisce la chiusura nel blocco `finally`. |
+| **`risolvi_settimana`** | `risolvi_settimana(db, settimana) -> date` | Verifica che la data passata sia un lunedì (`weekday() == 0`), altrimenti solleva `ApiError(400, "parametro_non_valido")`. Se omessa, recupera l'ultimo lunedì registrato in `solidale.giacenza`. |
+| **`verifica_punto`** | `verifica_punto(db, punto_id) -> None` | Controlla che `punto_id` esista in `solidale.punto_ritiro`; in caso contrario solleva `ApiError(404, "non_trovato")`. |
+| **`anonimizza_testo`** | `anonimizza_testo(testo) -> Optional[str]` | Applica filtri regex prima del salvataggio dei feedback per sostituire codici fiscali con `[CF]`, indirizzi email con `[EMAIL]` e numeri di telefono italiani con `[TELEFONO]`. |
+
+---
+
+## 3. Modelli di Validazione Input (Pydantic)
+
+I payload JSON inviati tramite richieste `POST` sono validati automaticamente prima dell'esecuzione della logica applicativa:
+
+```python
+class NuovaSostituzione(BaseModel):
+    sostituto_id: str  # Pattern obbligatorio: ^V\d{3}$ (es. "V001")
+
+class NuovoFeedback(BaseModel):
+    ruolo_autore: Literal["volontario", "beneficiario", "donatore", "visitatore"]
+    punto_id: Optional[str]  # Pattern opzionale: ^PR\d{2}$ (es. "PR01")
+    voto: int                # Intero compreso tra 1 e 5
+    commento: Optional[str]  # Massimo 2000 caratteri
+
+class RigaNuovaDonazione(BaseModel):
+    categoria_id: int
+    prodotto: str            # Da 1 a 200 caratteri
+    quantita: float          # Strettamente maggiore di 0
+    unita: Literal["kg", "pz"]
+
+class NuovaDonazione(BaseModel):
+    donatore_id: str         # Pattern obbligatorio: ^D\d{3}$ (es. "D001")
+    punto_id: str            # Pattern obbligatorio: ^PR\d{2}$ (es. "PR01")
+    data: date               # Formato ISO YYYY-MM-DD
+    righe: List[RigaNuovaDonazione]  # Almeno 1 riga obbligatoria
+    nota: Optional[str]      # Massimo 1000 caratteri
+```
+
+---
+
+## 4. Specifiche degli Endpoint REST (`/api`)
+
+### 4.1 Anagrafiche (`Tag: Comuni`)
+- **`GET /api/anagrafiche`**
+  - **Parametri:** nessuno.
+  - **Risposta (`200 OK`):** restituisce l'elenco ordinato dei punti di ritiro (`id`, `nome`, `comune`, `frigorifero`, `capienza_kg`), le categorie prodotto (`id`, `nome`, `macro`, `unita_standard`, `deperibile`, `richiede_frigo`) e gli estremi temporali delle rilevazioni (`prima`, `ultima`).
+
+### 4.2 Scadenze e Trasferimenti (`Tag: Scadenze`)
+- **`GET /api/scadenze`**
+  - **Query Params:** `punto` (obbligatorio, `^PR\d{2}$`), `settimana` (opzionale, lunedì `YYYY-MM-DD`).
+  - **Risposta (`200 OK`):** elenca le giacenze con `kg > 0` ordinate per scadenza più vicina, calcola i totali (`kg_in_giacenza`, `kg_urgenza_alta`, `kg_scaduti`) e allega la previsione della settimana successiva (`solidale.previsione`).
+  - **Regola di urgenza (`giorni_alla_scadenza = scadenza_piu_vicina - settimana`):**
+    - `< 0` $\rightarrow$ `"scaduta"`
+    - `<= 2` $\rightarrow$ `"alta"`
+    - `<= 7` $\rightarrow$ `"media"`
+    - `> 7` $\rightarrow$ `"bassa"`
+    - `None` $\rightarrow$ `"nessuna"`
+
+- **`GET /api/trasferimenti`**
+  - **Query Params:** `punto` (opzionale, `^PR\d{2}$`), `settimana` (opzionale, lunedì `YYYY-MM-DD`).
+  - **Risposta (`200 OK`):** restituisce i trasferimenti suggeriti (`solidale.trasferimento_suggerito`) in partenza o in arrivo sul punto specificato, completi di motivazione, messaggio per i volontari e lista `volontari_suggeriti`.
+
+### 4.3 Turni e Sostituzioni (`Tag: Turni`)
+- **`GET /api/turni`**
+  - **Query Params:** `punto` (opzionale, `^PR\d{2}$`), `settimana` (opzionale, lunedì `YYYY-MM-DD`).
+  - **Risposta (`200 OK`):** restituisce i turni dell'intera settimana (lunedì–domenica) con le assegnazioni dei volontari e il riepilogo complessivo.
+  - **Calcolo rischio scopertura (`probabilita_scoperto`):** `>= 0.30` (`"alto"`), `>= 0.15` (`"medio"`), `< 0.15` (`"basso"`).
+
+- **`GET /api/assegnazioni/{assegnazione_id}/sostituti`**
+  - **Path Params:** `assegnazione_id` (`str`).
+  - **Risposta (`200 OK`):** restituisce i dettagli del turno dell'assegnazione e la graduatoria dei volontari sostituti consigliati (`solidale.sostituto_suggerito`) ordinati per `posizione` con `punteggio` e `motivi`.
+
+- **`POST /api/assegnazioni/{assegnazione_id}/sostituzione`**
+  - **Path Params:** `assegnazione_id` (`str`) | **Body:** `NuovaSostituzione`.
+  - **Risposta (`200 OK`):** aggiorna `solidale.assegnazione` impostando `stato = 'sostituito'` e `sostituto_id`.
+  - **Vincoli verificati:**
+    1. L'assegnazione deve esistere (`404 non_trovato`).
+    2. L'assegnazione non deve essere già stata sostituita (`409 gia_sostituito`).
+    3. Il sostituto non può coincidere con il volontario già assegnato (`422 sostituto_non_valido`).
+    4. Il sostituto deve esistere ed essere `attivo = true` in `solidale.volontario` (`422 sostituto_non_valido`).
+    5. Il sostituto non deve essere già impegnato (come titolare o sostituto) in un altro turno nella stessa `data` e `fascia` (`422 sostituto_non_valido`).
+
+### 4.4 Impatto Sociale (`Tag: Impatto`)
+- **`GET /api/impatto`**
+  - **Query Params:** `da` (default `"2025-09"`, `YYYY-MM`), `a` (opzionale, `YYYY-MM`), `punto` (opzionale, `^PR\d{2}$`).
+  - **Risposta (`200 OK`):** aggrega i dati mensili da `solidale.v_impatto_mensile` (`kg_recuperati`, `kg_distribuiti_stimati`, `kg_scartati`, `pasti_equivalenti` con fattore `0.5 kg/pasto`, `ore_volontariato`, `tasso_scopertura_turni`) e i dati sui beneficiari attivi (`nuclei_attivi`, `persone_raggiunte`, `minori_raggiunti`).
+
+### 4.5 Messaggi e Feedback (`Tag: Messaggi`)
+- **`GET /api/messaggi`**
+  - **Query Params:** `categoria`, `fonte`, `punto` (`^PR\d{2}$`), `da` (`date`), `a` (`date`), `pagina` (default `1`, `>= 1`), `per_pagina` (default `20`, `1..100`).
+  - **Risposta (`200 OK`):** restituisce i messaggi paginati (escludendo `fonte = 'nota_operatore'`), i conteggi per `categoria_predetta` e il blocco `soddisfazione` (voto medio, distribuzione sentiment `positivo`/`neutro`/`negativo` e storico mensile).
+
+- **`POST /api/feedback`**
+  - **Body:** `NuovoFeedback`.
+  - **Risposta (`201 Created`):** verifica l'eventuale `punto_id`, anonimizza `commento` con `anonimizza_testo()`, salva il record in `solidale.messaggio` con `fonte = 'feedback_app'` e restituisce `id` e `ricevuto_il`.
+
+### 4.6 Donazioni e Caricamenti (`Tag: Donazioni`, `Tag: Caricamenti`)
+- **`POST /api/donazioni`**
+  - **Body:** `NuovaDonazione`.
+  - **Risposta (`201 Created`):** verifica donatore, punto e categorie; per le righe in `"pz"` calcola il peso stimato (`quantita * peso_medio_kg`, fallback `0.5 kg`, con `kg_stimato = true`); genera l'ID progressivo `DON-xxxxx` e inserisce i record in `solidale.donazione`, `solidale.riga_donazione` e `solidale.storico_stato_donazione` con stato iniziale `"offerta"`.
+
+- **`POST /api/caricamenti`**
+  - **Form Data:** `tipo` (`"giacenze"` \| `"scarti"`), `file` (`UploadFile` `.xlsx`, max `5 MB`).
+  - **Risposta (`202 Accepted`):** salva il file in `staging/<timestamp_unix>_<nome_sicuro>` e crea un record in `solidale.caricamento` con `stato = 'in_attesa'`.
+
+- **`GET /api/caricamenti`**
+  - **Query Params:** `limite` (default `10`, `1..50`).
+  - **Risposta (`200 OK`):** restituisce `ultimo_aggiornamento` (ultimo `elaborato_il` completato) e la lista degli ultimi caricamenti ordinati per `caricato_il DESC`.
+
+---
+
+## 5. Formato Risposte di Errore (`ApiError`)
+
+Ogni errore gestito dagli endpoint solleva `ApiError(status_code, codice, messaggio)`, serializzato da `main.py` nel seguente formato JSON standard:
+
+```json
+{
+  "errore": {
+    "codice": "sostituto_non_valido",
+    "messaggio": "Il volontario V005 è già assegnato a un turno nella stessa fascia."
+  }
+}
+```
+
+| Status HTTP | Codice Errore | Quando viene restituito |
+| :--- | :--- | :--- |
+| **`400 Bad Request`** | `parametro_non_valido` | Parametri query/path malformati o data `settimana` non corrispondente a un lunedì. |
+| **`404 Not Found`** | `non_trovato` | `punto_id` o `assegnazione_id` inesistente nel database. |
+| **`409 Conflict`** | `gia_sostituito` | Tentativo di sostituire un'assegnazione turno già sostituita in precedenza. |
+| **`422 Unprocessable Entity`** | `dati_non_validi` / `sostituto_non_valido` / `file_non_valido` | Errori nel body JSON, riferimenti inesistenti (`donatore_id`, `categoria_id`), sostituto non attivo/occupato, oppure file upload non `.xlsx` / superiore a `5 MB`. |
+
+---
+
+## 6. Note per il Deploy su Azure
+
+- **Cartella `staging/`:** l'endpoint `POST /api/caricamenti` salva temporaneamente i file Excel ricevuti nella directory relativa `staging/`. Su Azure App Service o Container Apps, assicurarsi che la pipeline di elaborazione consumi i file da tale percorso oppure montare uno storage persistente (es. Azure Files / Blob Storage) se il container viene riavviato frequentemente.
