@@ -1,36 +1,193 @@
----
-
-### 2. Documentazione Generale del Backend (`BACKEND/README.md` – da aggiornare nel tempo)
-
-```markdown
 # Backend – Buby Solidale
 
 Documentazione generale del backend di **Buby Solidale** (team WSA).  
 Questo file viene aggiornato progressivamente con l'avanzamento dei moduli, degli endpoint e delle configurazioni.
 
+---
+
 ## 1. Stack Tecnologico
-* **Linguaggio:** Python 3.12+
-* **ORM & Database:** SQLAlchemy 2.x + PostgreSQL su Supabase (`psycopg2-binary`)
-* **Sicurezza:** `bcrypt` per la verifica delle password
-* **API & Validazione *(in integrazione)*:** FastAPI, Uvicorn, Pydantic (allineato a `docs/api/openapi.yaml` tramite `datamodel-code-generator`)
-* **Hosting previsto:** Render
+- **Linguaggio:** Python 3.12+
+- **Framework Web & API:** FastAPI, Uvicorn, Pydantic (allineato al contratto API `v0.2.0-bozza` / `docs/api/openapi.yaml`)
+- **ORM & Database:** SQLAlchemy 2.x + PostgreSQL su Supabase (`psycopg2-binary`)
+- **Sicurezza & Privacy:** `bcrypt` per la verifica delle password; anonimizzazione automatica dei dati sensibili (CF, email, telefono) tramite espressioni regolari
+- **Gestione File:** `python-multipart` per il caricamento di file Excel `.xlsx`
+- **Hosting previsto:** Microsoft Azure (App Service / Container Apps)
+
+---
 
 ## 2. Architettura del Database
 Il database PostgreSQL su Supabase è suddiviso in due schemi principali per garantire la conformità GDPR:
-* **`solidale`**: tabelle operative (donazioni, giacenze, scarti, turni, messaggi, risultati modelli).
-* **`riservato`**: dati personali, anagrafiche identificative e credenziali di accesso (`utente`).
+- **`solidale`**: tabelle operative (donazioni, giacenze, scarti, turni, assegnazioni, messaggi, previsioni, caricamenti).
+- **`riservato`**: dati personali, anagrafiche identificative e credenziali di accesso (`utente`).
+
+---
 
 ## 3. Struttura del Progetto
 
 ```text
-BACKEND/
+backend/
 ├── CollegamentoDB/
-│   └── collegamentoDB.py   # Engine SQLAlchemy e gestione sessioni
+│   └── collegamentoDB.py          # Classe DatabaseManager, engine SQLAlchemy e gestione sessioni
 ├── models/
-│   └── utenti.py           # Modelli ORM divisi per tabella/area
+│   └── utenti.py                  # Modelli ORM divisi per tabella/area
 ├── login/
-│   ├── login.py            # Logica autenticazione
-│   └── README.md           # Documentazione specifica del login
-├── main.py                 # Entry point dell'applicazione
-├── .env                    # Variabili d'ambiente locali (escluso da Git)
-└── requirements.txt        # Dipendenze Python del progetto
+│   ├── login.py                   # Logica autenticazione e controllo accessi
+│   └── README.md                  # Documentazione specifica del modulo login
+├── server/
+│   └── server_web.py              # Router FastAPI con i 12 endpoint REST (/api/...)
+├── main.py                        # Entry point: avvio server, CORS, errori globali e routing
+├── documentazione_database.md     # Specifiche dello schema database
+├── documentazione_server.md       # Documentazione tecnica dettagliata di server_web.py
+├── .env                           # Variabili d'ambiente locali (escluso da Git)
+├── requirements.txt               # Dipendenze Python del progetto
+└── README.md                      # Documentazione generale del backend
+```
+
+---
+
+## 4. Setup dell'Ambiente Virtuale e Avvio
+
+Poiché l'ambiente virtuale non viene caricato su GitHub, ogni membro del team deve crearlo sul proprio computer la prima volta che scarica il progetto.
+
+### 4.1 Creare l'ambiente virtuale (solo la prima volta)
+Apri il terminale, spostati nella cartella `backend` e crea l'ambiente virtuale:
+
+**🍎 Su Mac / Linux:**
+```bash
+cd backend
+python3 -m venv venvBackend
+source venvBackend/bin/activate
+pip install -r requirements.txt
+```
+
+**🪟 Su Windows:**
+```powershell
+cd backend
+python -m venv venvBackend
+.\venvBackend\Scripts\activate
+pip install -r requirements.txt
+```
+
+### 4.2 Avvio del Server
+Con l'ambiente virtuale attivo, dalla cartella `backend/`:
+
+```bash
+# Avvio diretto tramite Python (legge HOST e PORT da variabili d'ambiente)
+python main.py
+
+# Oppure tramite Uvicorn con ricaricamento automatico
+uvicorn main:app --reload
+```
+
+Una volta avviato il server, la documentazione interattiva Swagger UI è disponibile all'indirizzo `http://127.0.0.1:8000/docs`.
+
+---
+
+## 5. Orchestrazione e Entry Point (`backend/main.py`)
+
+`main.py` funge da punto d'ingresso unico dell'intero backend: separa l'infrastruttura del server web dalla logica applicativa contenuta nelle sottocartelle (`server/`, `login/`, `CollegamentoDB/`).
+
+### Responsabilità principali
+- **Inizializzazione dell'app:** crea l'istanza principale `app = FastAPI(title="Buby Solidale – API", version="0.2.0-bozza")`.
+- **Configurazione CORS (`CORSMiddleware`):** abilita le richieste cross-origin (`allow_origins=["*"]`, tutti i metodi e gli header consentiti) per permettere alle pagine frontend (HTML/JS/Bootstrap) di comunicare con il server.
+- **Gestione centralizzata degli errori:**
+  - `ApiError` (`api_error_handler`): intercetta gli errori applicativi sollevati dagli endpoint e restituisce un payload JSON standardizzato `{"errore": {"codice": "...", "messaggio": "..."}}` con lo status HTTP corrispondente (`400`, `404`, `409`, `422`).
+  - `RequestValidationError` (`validation_error_handler`): intercetta gli errori di validazione Pydantic; restituisce **HTTP 422** (`dati_non_validi`) se l'errore riguarda il corpo della richiesta (`body`), oppure **HTTP 400** (`parametro_non_valido`) se riguarda parametri di query o percorso.
+- **Collegamento modulare (`include_router`):** monta il router delle API operative (`server.server_web.api`) ed è predisposto per collegare il router di autenticazione (`login.login.router`).
+- **Predisposizione Cloud (Azure):** legge dinamicamente `HOST` (default `0.0.0.0`) e `PORT` (default `8000`) dalle variabili d'ambiente per garantire compatibilità immediata con il deploy su Microsoft Azure.
+````[cite: 7, 8, 9]
+
+---
+
+### 2. Documentazione del Server Web (`backend/documentazione_server.md`)
+
+````markdown
+# Documentazione Server Web e API REST (`backend/server/server_web.py`)
+
+Il modulo `server/server_web.py` contiene tutta la logica applicativa e gli endpoint REST dell'applicazione **Buby Solidale** (`v0.2.0-bozza`), raggruppati sotto il prefisso comune `/api` tramite `APIRouter(prefix="/api")` e collegati all'entry point `backend/main.py`.
+
+---
+
+## 1. Connessione al Database e Dependency Injection
+
+Il modulo utilizza l'istanza centralizzata `db` esportata da `CollegamentoDB/collegamentoDB.py` (`DatabaseManager`), evitando duplicazioni di engine o file `.env`:
+
+- **`get_db()`:** funzione generator iniettata negli endpoint tramite `Depends(get_db)`. Apre una sessione SQLAlchemy (`db.get_session()`) per la durata della singola richiesta HTTP e ne garantisce la chiusura nel blocco `finally`.
+- **Schema di riferimento:** tutte le query interrogano le tabelle e le viste dello schema PostgreSQL `solidale`.
+
+---
+
+## 2. Funzioni di Supporto e Sicurezza
+
+| Funzione | Descrizione |
+| :--- | :--- |
+| **`risolvi_settimana(db, settimana)`** | Verifica che la data passata sia un lunedì (`weekday() == 0`), altrimenti solleva `ApiError(400, "parametro_non_valido")`. Se `settimana` è omesso, recupera automaticamente l'ultimo lunedì presente in `solidale.giacenza`. |
+| **`verifica_punto(db, punto_id)`** | Controlla che il punto di ritiro esista in `solidale.punto_ritiro`; in caso contrario solleva `ApiError(404, "non_trovato")`. |
+| **`anonimizza_testo(testo)`** | Oscura automaticamente i dati sensibili nei commenti prima del salvataggio su database, sostituendo codici fiscali con `[CF]`, indirizzi email con `[EMAIL]` e numeri di telefono italiani con `[TELEFONO]`. |
+
+---
+
+## 3. Modelli di Validazione Input (Pydantic)
+
+| Modello | Campi e Vincoli | Endpoint associato |
+| :--- | :--- | :--- |
+| **`NuovaSostituzione`** | `sostituto_id`: `str` (pattern `^V\d{3}$`) \vert{} `POST /api/assegnazioni/{assegnazione_id}/sostituzione` \vert{} \vert{} **`NuovoFeedback`** \vert{} `ruolo_autore`: `volontario` \Vert{} `beneficiario` \Vert{} `donatore` \Vert{} `visitatore`<br>`punto_id`: `Optional[str]` (pattern `^PR\d{2}$`)<br>`voto`: `int` (`1 <= voto <= 5`)<br>`commento`: `Optional[str]` (max 2000 caratteri) | `POST /api/feedback` |
+| **`RigaNuovaDonazione`** | `categoria_id`: `int`<br>`prodotto`: `str` (`1..200` caratteri)<br>`quantita`: `float` (`> 0`)<br>`unita`: `kg` \| `pz` | Elemento di `NuovaDonazione.righe` |
+| **`NuovaDonazione`** | `donatore_id`: `str` (pattern `^D\d{3}$`)<br>`punto_id`: `str` (pattern `^PR\d{2}$`)<br>`data`: `date`<br>`righe`: `List[RigaNuovaDonazione]` (min 1 riga)<br>`nota`: `Optional[str]` (max 1000 caratteri) | `POST /api/donazioni` |
+
+---
+
+## 4. Catalogo Completo degli Endpoint (`/api`)
+
+### 4.1 Anagrafiche e Comuni
+| Metodo | Percorso | Parametri | Risposta e Funzionamento |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/anagrafiche` | Nessuno | Restituisce l'elenco completo dei punti di ritiro (`solidale.punto_ritiro`), le categorie prodotto (`solidale.categoria_prodotto`) e l'intervallo delle settimane disponibili (`prima`, `ultima`). |
+
+### 4.2 Scadenze e Trasferimenti
+| Metodo | Percorso | Parametri | Risposta e Funzionamento |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/scadenze` | `punto` (obbligatorio, `^PR\d{2}$`)<br>`settimana` (opzionale, `YYYY-MM-DD`) \vert{} Restituisce le giacenze con `kg > 0` del punto selezionato, calcola i giorni alla scadenza, assegna la classe di urgenza, calcola i totali (`kg_in_giacenza`, `kg_urgenza_alta`, `kg_scaduti`) e include la previsione della settimana successiva (`solidale.previsione`). \vert{} \vert{} `GET` \vert{} `/api/trasferimenti` \vert{} `punto` (opzionale, `^PR\d{2}$`)<br>`settimana` (opzionale, `YYYY-MM-DD`) | Restituisce i trasferimenti suggeriti (`solidale.trasferimento_suggerito`) in partenza o in arrivo sul punto indicato, ordinati per scadenza più vicina. |
+
+### 4.3 Turni e Sostituzioni Volontari
+| Metodo | Percorso | Parametri / Body | Risposta e Funzionamento |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/turni` | `punto` (opzionale, `^PR\d{2}$`)<br>`settimana` (opzionale, `YYYY-MM-DD`) \vert{} Restituisce i turni della settimana (lunedì–domenica) con le relative assegnazioni, calcolando il rischio di scopertura per ogni assegnazione e il `rischio_massimo` per turno. \vert{} \vert{} `GET` \vert{} `/api/assegnazioni/{assegnazione_id}/sostituti` \vert{} `assegnazione_id` (path) \vert{} Restituisce i dettagli del turno dell'assegnazione e la lista ordinata dei volontari sostituti suggeriti (`solidale.sostituto_suggerito`) con punteggio e motivazioni (`404` se inesistente). \vert{} \vert{} `POST` \vert{} `/api/assegnazioni/{assegnazione_id}/sostituzione` \vert{} `assegnazione_id` (path)<br>Body: `NuovaSostituzione` \vert{} Registra la sostituzione aggiornando `stato = 'sostituito'` e `sostituto_id` su `solidale.assegnazione`. \vert{}  ### 4.4 Impatto Sociale \vert{} Metodo \vert{} Percorso \vert{} Parametri \vert{} Risposta e Funzionamento \vert{} \vert{} :--- \vert{} :--- \vert{} :--- \vert{} :--- \vert{} \vert{} `GET` \vert{} `/api/impatto` \vert{} `da` (default `"2025-09"`, `YYYY-MM`)<br>`a` (opzionale, `YYYY-MM`)<br>`punto` (opzionale, `^PR\d{2}$`) | Interroga la vista `solidale.v_impatto_mensile` e `solidale.beneficiario`, aggregando kg recuperati, distribuiti stimati, scartati, tasso spreco, pasti equivalenti (`0.5 kg/pasto`), ore di volontariato e nuclei/persone/minori raggiunti. |
+
+### 4.5 Messaggi e Feedback
+| Metodo | Percorso | Parametri / Body | Risposta e Funzionamento |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/messaggi` | `categoria`, `fonte`, `punto`, `da`, `a` (opzionali)<br>`pagina` (default `1`)<br>`per_pagina` (default `20`, max `100`) | Restituisce i messaggi paginati (escludendo `nota_operatore`), i conteggi raggruppati per categoria predetta e le metriche di soddisfazione (voto medio, distribuzione sentiment e andamento mensile). |
+| `POST` | `/api/feedback` | Body: `NuovoFeedback` | Anonimizza il commento tramite `anonimizza_testo()` e inserisce un nuovo record in `solidale.messaggio` con fonte `feedback_app` (**HTTP 201**). |
+
+### 4.6 Donazioni e Caricamenti Excel
+| Metodo | Percorso | Parametri / Body | Risposta e Funzionamento |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/donazioni` | Body: `NuovaDonazione` | Verifica donatore, punto e categorie, genera l'ID progressivo `DON-xxxxx`, salva testata (`solidale.donazione`), righe (`solidale.riga_donazione`) e storico stato (`solidale.storico_stato_donazione`) in stato `offerta` (**HTTP 201**). |
+| `POST` | `/api/caricamenti` | Form: `tipo` (`giacenze` \| `scarti`)<br>File: `file` (`.xlsx`, max 5 MB) | Salva il file nella cartella locale `staging/` con prefisso timestamp e inserisce il record in `solidale.caricamento` con stato `in_attesa` (**HTTP 202**). |
+| `GET` | `/api/caricamenti` | `limite` (default `10`, `1..50`) | Restituisce lo storico degli ultimi caricamenti e il timestamp dell'ultimo aggiornamento completato. |
+
+---
+
+## 5. Regole di Business e Vincoli Operativi
+
+- **Classificazione Urgenza Scadenze (`/api/scadenze`):** calcolata come differenza in giorni tra `scadenza_piu_vicina` e il lunedì della settimana richiesta:
+  - `< 0` giorni $\rightarrow$ `scaduta`
+  - $\le 2$ giorni $\rightarrow$ `alta`
+  - $\le 7$ giorni $\rightarrow$ `media`
+  - $> 7$ giorni $\rightarrow$ `bassa`
+  - scadenza assente $\rightarrow$ `nessuna`
+- **Classificazione Rischio Turni (`/api/turni`):** basata sul campo `probabilita_scoperto`:
+  - $\ge 0.30 \rightarrow$ `alto`
+  - $\ge 0.15 \rightarrow$ `medio`
+  - $< 0.15 \rightarrow$ `basso`
+- **Vincoli sulle Sostituzioni (`/api/assegnazioni/{id}/sostituzione`):**
+  - Se l'assegnazione è già stata sostituita $\rightarrow$ **HTTP 409** (`gia_sostituito`).
+  - Se il sostituto coincide con il volontario già assegnato, non esiste, ha `attivo = false` oppure è già impegnato (come titolare o sostituto) nella stessa data e fascia oraria $\rightarrow$ **HTTP 422** (`sostituto_non_valido`).
+- **Conversione Peso Donazioni (`/api/donazioni`):**
+  - Se `unita == "kg"`, il peso viene arrotondato al decimale con `kg_stimato = false`.
+  - Se `unita == "pz"`, il peso viene stimato moltiplicando `quantita * peso_medio_kg` della categoria (fallback `0.5 kg`) con `kg_stimato = true`.
+- **Validazione Upload Excel (`/api/caricamenti`):**
+  - Accetta esclusivamente file con estensione `.xlsx` e dimensione massima di **5 MB** (`5 * 1024 * 1024` byte); in caso contrario solleva **HTTP 422** (`file_non_valido`).
+  - I file validi vengono salvati in `staging/<timestamp_unix>_<nome_sicuro>`.
+````[cite: 7, 9]
