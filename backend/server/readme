@@ -156,3 +156,7 @@ Ogni errore gestito dagli endpoint solleva `ApiError(status_code, codice, messag
 ## 6. Note per il Deploy su Azure
 
 - **Cartella `staging/`:** l'endpoint `POST /api/caricamenti` salva temporaneamente i file Excel ricevuti nella directory relativa `staging/`. Su Azure App Service o Container Apps, assicurarsi che la pipeline di elaborazione consumi i file da tale percorso oppure montare uno storage persistente (es. Azure Files / Blob Storage) se il container viene riavviato frequentemente.
+
+
+
+per vedere il server in azione per esempio per vedere i docs usare questo link:http://127.0.0.1:8000/docs
