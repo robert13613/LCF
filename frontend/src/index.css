@@ -1,0 +1,15 @@
+:root {
+  --color-crema: #FBF9F2;
+  --color-verde: #2e7d32;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'Poppins', sans-serif;
+  background-color: var(--color-crema);
+  color: #333;
+}
