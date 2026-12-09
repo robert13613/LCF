@@ -1,0 +1,34 @@
+.navbar {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 15px 30px;
+  background-color: white;
+  border-bottom: 2px solid #eee;
+}
+
+.logo {
+  font-weight: 700;
+  color: var(--color-verde);
+  font-size: 20px;
+  margin-right: auto; 
+}
+
+.menu-links {
+  display: flex;
+  gap: 15px;
+}
+
+.menu-links a {
+  text-decoration: none;
+  color: #333;
+  font-weight: 500;
+}
+
+.menu-links a:hover {
+  color: var(--color-verde);
+}
+
+.page-content {
+  padding: 30px;
+}

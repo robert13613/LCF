@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from server.server_web import api as server_web_router, ApiError
+from WRDati.scrittura_dati import router as wr_dati_router
 
 # Quando trasformerai il login in un APIRouter, ti basterà decommentare questa riga:
 # from login.login import router as login_router
@@ -47,6 +48,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
 
 # Collega tutti i moduli dell'applicazione
 app.include_router(server_web_router)
+app.include_router(wr_dati_router)
 # app.include_router(login_router)
 
 if __name__ == "__main__":
