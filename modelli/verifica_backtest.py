@@ -4,8 +4,8 @@ import pandas as pd
 from sklearn.metrics import average_precision_score
 from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
 
-from addestra import costruisci_pipeline_arrivi, costruisci_pipeline_turni
-from features import (
+from modelli.addestra import costruisci_pipeline_arrivi, costruisci_pipeline_turni
+from modelli.features import (
     VARIABILI_ARRIVI,
     VARIABILI_TURNI,
     costruisci_variabili_arrivi,

@@ -9,7 +9,7 @@ from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-from features import (
+from modelli.features import (
     CATEGORICHE_TURNI,
     VARIABILI_ARRIVI,
     VARIABILI_TURNI,

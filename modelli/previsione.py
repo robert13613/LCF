@@ -3,7 +3,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from features import (
+from modelli.features import (
     VARIABILI_ARRIVI,
     VARIABILI_TURNI,
     costruisci_variabili_arrivi,
