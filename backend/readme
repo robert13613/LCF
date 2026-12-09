@@ -7,17 +7,17 @@ Questo file viene aggiornato progressivamente con l'avanzamento dei moduli, degl
 
 ## 1. Stack Tecnologico
 - **Linguaggio:** Python 3.12+
-- **Framework Web & API:** FastAPI, Uvicorn, Pydantic (allineato al contratto API `v0.2.0-bozza` / `docs/api/openapi.yaml`)
+- **Framework Web & API:** FastAPI, Uvicorn, Pydantic (allineato al contratto API `v0.2.1` / `docs/api/openapi.yaml`)
 - **ORM & Database:** SQLAlchemy 2.x + PostgreSQL su Supabase (`psycopg2-binary`)
 - **Sicurezza & Privacy:** `bcrypt` per la verifica delle password; anonimizzazione automatica dei dati sensibili (CF, email, telefono) tramite espressioni regolari
-- **Gestione File:** `python-multipart` per il caricamento di file Excel `.xlsx`
+- **Moduli operativi:** inserimento diretto di giacenze e scarti tramite API JSON
 - **Hosting previsto:** Microsoft Azure (App Service / Container Apps)
 
 ---
 
 ## 2. Architettura del Database
 Il database PostgreSQL su Supabase è suddiviso in due schemi principali per garantire la conformità GDPR:
-- **`solidale`**: tabelle operative (donazioni, giacenze, scarti, turni, assegnazioni, messaggi, previsioni, caricamenti).
+- **`solidale`**: tabelle operative (donazioni, giacenze, scarti, turni, assegnazioni, messaggi, previsioni). La tabella `caricamento` resta nello schema ma non è usata dalla versione 0.2.1.
 - **`riservato`**: dati personali, anagrafiche identificative e credenziali di accesso (`utente`).
 
 ---
@@ -134,6 +134,8 @@ Il modulo utilizza l'istanza centralizzata `db` esportata da `CollegamentoDB/col
 | **`NuovaSostituzione`** | `sostituto_id`: `str` (pattern `^V\d{3}$`) \vert{} `POST /api/assegnazioni/{assegnazione_id}/sostituzione` \vert{} \vert{} **`NuovoFeedback`** \vert{} `ruolo_autore`: `volontario` \Vert{} `beneficiario` \Vert{} `donatore` \Vert{} `visitatore`<br>`punto_id`: `Optional[str]` (pattern `^PR\d{2}$`)<br>`voto`: `int` (`1 <= voto <= 5`)<br>`commento`: `Optional[str]` (max 2000 caratteri) | `POST /api/feedback` |
 | **`RigaNuovaDonazione`** | `categoria_id`: `int`<br>`prodotto`: `str` (`1..200` caratteri)<br>`quantita`: `float` (`> 0`)<br>`unita`: `kg` \| `pz` | Elemento di `NuovaDonazione.righe` |
 | **`NuovaDonazione`** | `donatore_id`: `str` (pattern `^D\d{3}$`)<br>`punto_id`: `str` (pattern `^PR\d{2}$`)<br>`data`: `date`<br>`righe`: `List[RigaNuovaDonazione]` (min 1 riga)<br>`nota`: `Optional[str]` (max 1000 caratteri) | `POST /api/donazioni` |
+| **`NuovaGiacenza`** | `punto`, `data_rilevazione` (lunedì), `categoria_id`, `quantita` (> 0), `unita` (`kg` \| `pz`), `scadenza_piu_vicina` (opzionale) | `POST /api/giacenze` |
+| **`NuovoScarto`** | `punto`, `data`, `categoria_id`, `prodotto`, `quantita` (> 0), `unita` (`kg` \| `pz`), `causale`, `operatore` | `POST /api/scarti` |
 
 ---
 
@@ -152,7 +154,14 @@ Il modulo utilizza l'istanza centralizzata `db` esportata da `CollegamentoDB/col
 ### 4.3 Turni e Sostituzioni Volontari
 | Metodo | Percorso | Parametri / Body | Risposta e Funzionamento |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/turni` | `punto` (opzionale, `^PR\d{2}$`)<br>`settimana` (opzionale, `YYYY-MM-DD`) \vert{} Restituisce i turni della settimana (lunedì–domenica) con le relative assegnazioni, calcolando il rischio di scopertura per ogni assegnazione e il `rischio_massimo` per turno. \vert{} \vert{} `GET` \vert{} `/api/assegnazioni/{assegnazione_id}/sostituti` \vert{} `assegnazione_id` (path) \vert{} Restituisce i dettagli del turno dell'assegnazione e la lista ordinata dei volontari sostituti suggeriti (`solidale.sostituto_suggerito`) con punteggio e motivazioni (`404` se inesistente). \vert{} \vert{} `POST` \vert{} `/api/assegnazioni/{assegnazione_id}/sostituzione` \vert{} `assegnazione_id` (path)<br>Body: `NuovaSostituzione` \vert{} Registra la sostituzione aggiornando `stato = 'sostituito'` e `sostituto_id` su `solidale.assegnazione`. \vert{}  ### 4.4 Impatto Sociale \vert{} Metodo \vert{} Percorso \vert{} Parametri \vert{} Risposta e Funzionamento \vert{} \vert{} :--- \vert{} :--- \vert{} :--- \vert{} :--- \vert{} \vert{} `GET` \vert{} `/api/impatto` \vert{} `da` (default `"2025-09"`, `YYYY-MM`)<br>`a` (opzionale, `YYYY-MM`)<br>`punto` (opzionale, `^PR\d{2}$`) | Interroga la vista `solidale.v_impatto_mensile` e `solidale.beneficiario`, aggregando kg recuperati, distribuiti stimati, scartati, tasso spreco, pasti equivalenti (`0.5 kg/pasto`), ore di volontariato e nuclei/persone/minori raggiunti. |
+| `GET` | `/api/turni` | `punto` (opzionale, `^PR\d{2}$`)<br>`settimana` (opzionale, `YYYY-MM-DD`) | Restituisce rischio (`da_rinforzare`, `probabilita_scoperto`) per turno, assegnazioni senza rischio individuale e termometro settimanale per punto. |
+| `GET` | `/api/assegnazioni/{assegnazione_id}/sostituti` | `assegnazione_id` (path) | Restituisce i dettagli del turno e i sostituti suggeriti (`solidale.sostituto_suggerito`) con punteggio e motivazioni (`404` se inesistente). |
+| `POST` | `/api/assegnazioni/{assegnazione_id}/sostituzione` | `assegnazione_id` (path)<br>Body: `NuovaSostituzione` | Registra la sostituzione aggiornando `stato = 'sostituito'` e `sostituto_id` su `solidale.assegnazione`; la risposta non include rischio individuale. |
+
+### 4.4 Impatto Sociale
+| Metodo | Percorso | Parametri | Risposta e Funzionamento |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/impatto` | `da` (default `"2025-09"`, `YYYY-MM`)<br>`a` (opzionale, `YYYY-MM`)<br>`punto` (opzionale, `^PR\d{2}$`) | Interroga la vista `solidale.v_impatto_mensile` e `solidale.beneficiario`, aggregando kg recuperati, distribuiti stimati, scartati, tasso spreco, pasti equivalenti (`0.5 kg/pasto`), ore di volontariato e nuclei/persone/minori raggiunti. |
 
 ### 4.5 Messaggi e Feedback
 | Metodo | Percorso | Parametri / Body | Risposta e Funzionamento |
@@ -160,12 +169,12 @@ Il modulo utilizza l'istanza centralizzata `db` esportata da `CollegamentoDB/col
 | `GET` | `/api/messaggi` | `categoria`, `fonte`, `punto`, `da`, `a` (opzionali)<br>`pagina` (default `1`)<br>`per_pagina` (default `20`, max `100`) | Restituisce i messaggi paginati (escludendo `nota_operatore`), i conteggi raggruppati per categoria predetta e le metriche di soddisfazione (voto medio, distribuzione sentiment e andamento mensile). |
 | `POST` | `/api/feedback` | Body: `NuovoFeedback` | Anonimizza il commento tramite `anonimizza_testo()` e inserisce un nuovo record in `solidale.messaggio` con fonte `feedback_app` (**HTTP 201**). |
 
-### 4.6 Donazioni e Caricamenti Excel
+### 4.6 Donazioni, giacenze e scarti
 | Metodo | Percorso | Parametri / Body | Risposta e Funzionamento |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/api/donazioni` | Body: `NuovaDonazione` | Verifica donatore, punto e categorie, genera l'ID progressivo `DON-xxxxx`, salva testata (`solidale.donazione`), righe (`solidale.riga_donazione`) e storico stato (`solidale.storico_stato_donazione`) in stato `offerta` (**HTTP 201**). |
-| `POST` | `/api/caricamenti` | Form: `tipo` (`giacenze` \| `scarti`)<br>File: `file` (`.xlsx`, max 5 MB) | Salva il file nella cartella locale `staging/` con prefisso timestamp e inserisce il record in `solidale.caricamento` con stato `in_attesa` (**HTTP 202**). |
-| `GET` | `/api/caricamenti` | `limite` (default `10`, `1..50`) | Restituisce lo storico degli ultimi caricamenti e il timestamp dell'ultimo aggiornamento completato. |
+| `POST` | `/api/giacenze` | Body: `NuovaGiacenza` | Verifica punto e categoria, converte eventuali pezzi con `peso_medio_pz_kg` e inserisce/aggiorna la chiave `(data_rilevazione, punto_id, categoria_id)` su `solidale.giacenza` (**HTTP 201**). |
+| `POST` | `/api/scarti` | Body: `NuovoScarto` | Verifica punto, categoria e operatore attivo con ruolo `operatore` o `admin`; valida la causale e inserisce su `solidale.scarto` (**HTTP 201**). |
 
 ---
 
@@ -177,17 +186,16 @@ Il modulo utilizza l'istanza centralizzata `db` esportata da `CollegamentoDB/col
   - $\le 7$ giorni $\rightarrow$ `media`
   - $> 7$ giorni $\rightarrow$ `bassa`
   - scadenza assente $\rightarrow$ `nessuna`
-- **Classificazione Rischio Turni (`/api/turni`):** basata sul campo `probabilita_scoperto`:
+- **Termometro per punto (`/api/turni`):** usa la probabilità massima dei turni del punto nella settimana:
   - $\ge 0.30 \rightarrow$ `alto`
-  - $\ge 0.15 \rightarrow$ `medio`
+  - $\ge 0.15$ e $< 0.30 \rightarrow$ `medio`
   - $< 0.15 \rightarrow$ `basso`
+  - nessuna stima disponibile $\rightarrow$ `null`
 - **Vincoli sulle Sostituzioni (`/api/assegnazioni/{id}/sostituzione`):**
   - Se l'assegnazione è già stata sostituita $\rightarrow$ **HTTP 409** (`gia_sostituito`).
   - Se il sostituto coincide con il volontario già assegnato, non esiste, ha `attivo = false` oppure è già impegnato (come titolare o sostituto) nella stessa data e fascia oraria $\rightarrow$ **HTTP 422** (`sostituto_non_valido`).
 - **Conversione Peso Donazioni (`/api/donazioni`):**
   - Se `unita == "kg"`, il peso viene arrotondato al decimale con `kg_stimato = false`.
-  - Se `unita == "pz"`, il peso viene stimato moltiplicando `quantita * peso_medio_kg` della categoria (fallback `0.5 kg`) con `kg_stimato = true`.
-- **Validazione Upload Excel (`/api/caricamenti`):**
-  - Accetta esclusivamente file con estensione `.xlsx` e dimensione massima di **5 MB** (`5 * 1024 * 1024` byte); in caso contrario solleva **HTTP 422** (`file_non_valido`).
-  - I file validi vengono salvati in `staging/<timestamp_unix>_<nome_sicuro>`.
+  - Se `unita == "pz"`, il peso viene stimato moltiplicando `quantita * peso_medio_pz_kg` della categoria con `kg_stimato = true`; il flag non è persistito nelle tabelle `giacenza` e `scarto`.
+  - **Inserimenti di giacenze e scarti:** i payload non validi, i riferimenti inesistenti e gli operatori non abilitati restituiscono **HTTP 422** (`dati_non_validi`); per le giacenze la data deve essere un lunedì.
 ````[cite: 7, 9]

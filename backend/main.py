@@ -11,7 +11,7 @@ from WRDati.scrittura_dati import router as wr_dati_router
 # Quando trasformerai il login in un APIRouter, ti basterà decommentare questa riga:
 # from login.login import router as login_router
 
-app = FastAPI(title="Buby Solidale – API", version="0.2.0-bozza")
+app = FastAPI(title="Buby Solidale – API", version="0.2.1")
 
 app.add_middleware(
     CORSMiddleware,
