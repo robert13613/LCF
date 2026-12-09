@@ -1,10 +1,10 @@
-import os
 import re
 import sys
 from pathlib import Path
 from datetime import date, datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from typing import List, Optional, Literal
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -28,6 +28,15 @@ class ApiError(Exception):
         self.status_code = status_code
         self.codice = codice
         self.messaggio = messaggio
+
+
+class DettaglioErroreApi(BaseModel):
+    codice: str
+    messaggio: str
+
+
+class RispostaErroreApi(BaseModel):
+    errore: DettaglioErroreApi
 
 
 class NuovaSostituzione(BaseModel):
@@ -54,6 +63,51 @@ class NuovaDonazione(BaseModel):
     data: date
     righe: List[RigaNuovaDonazione] = Field(..., min_length=1)
     nota: Optional[str] = Field(None, max_length=1000)
+
+
+class NuovaGiacenza(BaseModel):
+    punto: str = Field(..., pattern=r"^PR\d{2}$")
+    data_rilevazione: date
+    categoria_id: int = Field(..., gt=0)
+    quantita: Decimal = Field(..., gt=0)
+    unita: Literal["kg", "pz"]
+    scadenza_piu_vicina: Optional[date] = None
+
+
+class NuovoScarto(BaseModel):
+    punto: str = Field(..., pattern=r"^PR\d{2}$")
+    data: date
+    categoria_id: int = Field(..., gt=0)
+    prodotto: str = Field(..., min_length=1, max_length=200)
+    quantita: Decimal = Field(..., gt=0)
+    unita: Literal["kg", "pz"]
+    causale: Literal["scaduto", "non_idoneo", "danneggiato"]
+    operatore: str = Field(..., pattern=r"^OP\d{2}$")
+
+
+class GiacenzaRegistrata(BaseModel):
+    data_rilevazione: date
+    punto: str
+    categoria_id: int
+    quantita: float
+    unita: Literal["kg", "pz"]
+    kg: float
+    kg_stimato: bool
+    scadenza_piu_vicina: Optional[date]
+
+
+class ScartoRegistrato(BaseModel):
+    id: int
+    data: date
+    punto: str
+    categoria_id: int
+    prodotto: str
+    quantita: float
+    unita: Literal["kg", "pz"]
+    kg: float
+    kg_stimato: bool
+    causale: Literal["scaduto", "non_idoneo", "danneggiato"]
+    operatore: str
 
 
 def risolvi_settimana(db: Session, settimana: Optional[date]) -> date:
@@ -310,9 +364,11 @@ def leggi_turni(
             a.volontario_id,
             a.stato,
             a.ore_pianificate,
-            COALESCE(a.probabilita_scoperto, 0.0) AS probabilita_scoperto
+            rt.da_rinforzare,
+            rt.probabilita AS probabilita_scoperto
         FROM solidale.turno t
         LEFT JOIN solidale.assegnazione a ON a.turno_id = t.id
+        LEFT JOIN solidale.rischio_turno rt ON rt.turno_id = t.id
         WHERE t.data BETWEEN :inizio AND :fine
     """
     params = {"inizio": sett, "fine": fine_sett}
@@ -324,13 +380,17 @@ def leggi_turni(
     rows = db.execute(text(query_turni), params).mappings().all()
 
     turni_map = {}
+    probabilita_per_punto = {}
     tot_assegnazioni = 0
-    cnt_alto = 0
-    cnt_medio = 0
 
     for row in rows:
         tid = row["turno_id"]
         if tid not in turni_map:
+            probabilita = (
+                round(float(row["probabilita_scoperto"]), 3)
+                if row["probabilita_scoperto"] is not None
+                else None
+            )
             turni_map[tid] = {
                 "turno_id": tid,
                 "punto_id": row["punto_id"],
@@ -338,43 +398,47 @@ def leggi_turni(
                 "fascia": row["fascia"],
                 "ora_inizio": row["ora_inizio"],
                 "ora_fine": row["ora_fine"],
-                "rischio_massimo": "basso",
+                "da_rinforzare": row["da_rinforzare"],
+                "probabilita_scoperto": probabilita,
                 "assegnazioni": []
             }
+            if probabilita is not None:
+                probabilita_per_punto.setdefault(row["punto_id"], []).append(probabilita)
 
         if row["assegnazione_id"]:
             tot_assegnazioni += 1
-            prob = round(float(row["probabilita_scoperto"]), 2)
-            if prob >= 0.30:
-                rischio = "alto"
-                cnt_alto += 1
-                turni_map[tid]["rischio_massimo"] = "alto"
-            elif prob >= 0.15:
-                rischio = "medio"
-                cnt_medio += 1
-                if turni_map[tid]["rischio_massimo"] == "basso":
-                    turni_map[tid]["rischio_massimo"] = "medio"
-            else:
-                rischio = "basso"
-
             turni_map[tid]["assegnazioni"].append({
                 "assegnazione_id": row["assegnazione_id"],
                 "volontario_id": row["volontario_id"],
                 "nome": None,
                 "stato": row["stato"],
-                "ore_pianificate": round(float(row["ore_pianificate"]), 1),
-                "probabilita_scoperto": prob,
-                "rischio": rischio
+                "ore_pianificate": round(float(row["ore_pianificate"]), 1)
             })
 
     lista_turni = list(turni_map.values())
+    riepilogo_punti = []
+    for punto_id in sorted({turno["punto_id"] for turno in lista_turni}):
+        probabilita = probabilita_per_punto.get(punto_id, [])
+        probabilita_massima = max(probabilita) if probabilita else None
+        if probabilita_massima is None:
+            termometro = None
+        elif probabilita_massima >= 0.30:
+            termometro = "alto"
+        elif probabilita_massima >= 0.15:
+            termometro = "medio"
+        else:
+            termometro = "basso"
+        riepilogo_punti.append({
+            "punto_id": punto_id,
+            "termometro": termometro
+        })
+
     return {
         "settimana": sett.isoformat(),
         "riepilogo": {
             "turni": len(lista_turni),
             "assegnazioni": tot_assegnazioni,
-            "rischio_alto": cnt_alto,
-            "rischio_medio": cnt_medio
+            "punti": riepilogo_punti
         },
         "turni": lista_turni
     }
@@ -443,7 +507,7 @@ def registra_sostituzione(
     ass = db.execute(text("""
         SELECT
             a.id, a.turno_id, a.volontario_id, a.stato, a.sostituto_id,
-            a.ore_pianificate, COALESCE(a.probabilita_scoperto, 0.0) AS probabilita_scoperto,
+            a.ore_pianificate,
             t.data, t.fascia
         FROM solidale.assegnazione a
         JOIN solidale.turno t ON t.id = a.turno_id
@@ -501,18 +565,13 @@ def registra_sostituzione(
     """), {"vid": body.sostituto_id, "aid": assegnazione_id})
     db.commit()
 
-    prob = round(float(ass["probabilita_scoperto"]), 2)
-    rischio = "alto" if prob >= 0.30 else ("medio" if prob >= 0.15 else "basso")
-
     return {
         "assegnazione_id": ass["id"],
         "volontario_id": ass["volontario_id"],
         "nome": None,
         "stato": "sostituito",
         "sostituto_id": body.sostituto_id,
-        "ore_pianificate": round(float(ass["ore_pianificate"]), 1),
-        "probabilita_scoperto": prob,
-        "rischio": rischio
+        "ore_pianificate": round(float(ass["ore_pianificate"]), 1)
     }
 
 
@@ -891,93 +950,178 @@ def crea_donazione(
     }
 
 
-@api.post("/caricamenti", status_code=202, tags=["Caricamenti"])
-async def carica_file(
-    tipo: Literal["giacenze", "scarti"] = Form(...),
-    file: UploadFile = File(...),
+def calcola_kg(db: Session, categoria_id: int, quantita: Decimal, unita: str) -> Decimal:
+    categoria = db.execute(text("""
+        SELECT peso_medio_pz_kg
+        FROM solidale.categoria_prodotto
+        WHERE id = :categoria_id;
+    """), {"categoria_id": categoria_id}).mappings().first()
+    if not categoria:
+        raise ApiError(422, "dati_non_validi", f"La categoria {categoria_id} non esiste.")
+
+    if unita == "kg":
+        kg = quantita
+    else:
+        peso_medio = categoria["peso_medio_pz_kg"]
+        if peso_medio is None:
+            raise ApiError(
+                422,
+                "dati_non_validi",
+                f"La categoria {categoria_id} non ha un peso medio per la conversione da pezzi."
+            )
+        kg = quantita * Decimal(peso_medio)
+
+    kg = kg.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if kg <= 0:
+        raise ApiError(422, "dati_non_validi", "La quantità convertita in kg deve essere maggiore di zero.")
+    return kg
+
+
+def normalizza_quantita(quantita: Decimal) -> Decimal:
+    normalizzata = quantita.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if normalizzata <= 0:
+        raise ApiError(422, "dati_non_validi", "La quantità deve essere maggiore di zero dopo l'arrotondamento.")
+    return normalizzata
+
+
+@api.post(
+    "/giacenze",
+    status_code=201,
+    response_model=GiacenzaRegistrata,
+    responses={
+        400: {"model": RispostaErroreApi, "description": "Data di rilevazione non valida"},
+        422: {"model": RispostaErroreApi, "description": "Dati non validi"},
+    },
+    tags=["Giacenze e scarti"]
+)
+def crea_giacenza(
+    body: NuovaGiacenza,
     db: Session = Depends(get_db)
 ):
-    if not file.filename or not file.filename.lower().endswith(".xlsx"):
-        raise ApiError(422, "file_non_valido", "Il file deve essere un Excel .xlsx.")
+    if body.data_rilevazione.weekday() != 0:
+        raise ApiError(400, "parametro_non_valido", "data_rilevazione deve essere un lunedì.")
 
-    contenuto = await file.read()
-    if len(contenuto) > 5 * 1024 * 1024:
-        raise ApiError(422, "file_non_valido", "Il file supera la dimensione massima di 5 MB.")
+    punto_ok = db.execute(
+        text("SELECT 1 FROM solidale.punto_ritiro WHERE id = :punto;"),
+        {"punto": body.punto}
+    ).scalar()
+    if not punto_ok:
+        raise ApiError(422, "dati_non_validi", f"Il punto {body.punto} non esiste.")
 
-    os.makedirs("staging", exist_ok=True)
-    ora_caricamento = datetime.now(timezone.utc).astimezone()
-    nome_sicuro = os.path.basename(file.filename)
-    percorso_file = os.path.join("staging", f"{int(ora_caricamento.timestamp())}_{nome_sicuro}")
-
-    with open(percorso_file, "wb") as f:
-        f.write(contenuto)
-
-    new_id = db.execute(text("""
-        INSERT INTO solidale.caricamento (
-            tipo, nome_file, percorso_staging, caricato_il, stato
+    quantita = normalizza_quantita(body.quantita)
+    kg = calcola_kg(db, body.categoria_id, quantita, body.unita)
+    db.execute(text("""
+        INSERT INTO solidale.giacenza (
+            data_rilevazione, punto_id, categoria_id, quantita, unita, kg, scadenza_piu_vicina
         )
         VALUES (
-            :tipo, :nome, :percorso, :caricato_il, 'in_attesa'
+            :data_rilevazione, :punto, :categoria_id, :quantita, :unita, :kg, :scadenza_piu_vicina
+        )
+        ON CONFLICT (data_rilevazione, punto_id, categoria_id) DO UPDATE SET
+            quantita = EXCLUDED.quantita,
+            unita = EXCLUDED.unita,
+            kg = EXCLUDED.kg,
+            scadenza_piu_vicina = EXCLUDED.scadenza_piu_vicina;
+    """), {
+        "data_rilevazione": body.data_rilevazione,
+        "punto": body.punto,
+        "categoria_id": body.categoria_id,
+        "quantita": quantita,
+        "unita": body.unita,
+        "kg": kg,
+        "scadenza_piu_vicina": body.scadenza_piu_vicina
+    })
+    db.commit()
+
+    return {
+        "data_rilevazione": body.data_rilevazione.isoformat(),
+        "punto": body.punto,
+        "categoria_id": body.categoria_id,
+        "quantita": float(quantita),
+        "unita": body.unita,
+        "kg": float(kg),
+        "kg_stimato": body.unita == "pz",
+        "scadenza_piu_vicina": (
+            body.scadenza_piu_vicina.isoformat() if body.scadenza_piu_vicina else None
+        )
+    }
+
+
+@api.post(
+    "/scarti",
+    status_code=201,
+    response_model=ScartoRegistrato,
+    responses={
+        400: {"model": RispostaErroreApi, "description": "Richiesta non elaborabile"},
+        422: {"model": RispostaErroreApi, "description": "Dati non validi"},
+    },
+    tags=["Giacenze e scarti"]
+)
+def crea_scarto(
+    body: NuovoScarto,
+    db: Session = Depends(get_db)
+):
+    if not body.prodotto.strip():
+        raise ApiError(422, "dati_non_validi", "Il prodotto non può essere vuoto.")
+
+    punto_ok = db.execute(
+        text("SELECT 1 FROM solidale.punto_ritiro WHERE id = :punto;"),
+        {"punto": body.punto}
+    ).scalar()
+    if not punto_ok:
+        raise ApiError(422, "dati_non_validi", f"Il punto {body.punto} non esiste.")
+
+    operatore_ok = db.execute(text("""
+        SELECT 1
+        FROM riservato.utente u
+        JOIN solidale.operatore o ON o.id = u.soggetto_id
+        WHERE u.soggetto_id = :operatore
+          AND u.ruolo IN ('operatore', 'admin')
+          AND u.attivo = true;
+    """), {"operatore": body.operatore}).scalar()
+    if not operatore_ok:
+        raise ApiError(
+            422,
+            "dati_non_validi",
+            f"L'operatore {body.operatore} non esiste, non è attivo o non ha un ruolo abilitato."
+        )
+
+    quantita = normalizza_quantita(body.quantita)
+    kg = calcola_kg(db, body.categoria_id, quantita, body.unita)
+    new_id = db.execute(text("""
+        INSERT INTO solidale.scarto (
+            data, punto_id, categoria_id, prodotto_originale,
+            quantita, unita, kg, causale, causale_originale, operatore_id
+        )
+        VALUES (
+            :data, :punto, :categoria_id, :prodotto,
+            :quantita, :unita, :kg, :causale, :causale_originale, :operatore
         )
         RETURNING id;
     """), {
-        "tipo": tipo,
-        "nome": nome_sicuro,
-        "percorso": percorso_file,
-        "caricato_il": ora_caricamento
+        "data": body.data,
+        "punto": body.punto,
+        "categoria_id": body.categoria_id,
+        "prodotto": body.prodotto.strip(),
+        "quantita": quantita,
+        "unita": body.unita,
+        "kg": kg,
+        "causale": body.causale,
+        "causale_originale": body.causale,
+        "operatore": body.operatore
     }).scalar()
     db.commit()
 
     return {
         "id": new_id,
-        "tipo": tipo,
-        "nome_file": nome_sicuro,
-        "caricato_il": ora_caricamento.isoformat(),
-        "stato": "in_attesa",
-        "elaborato_il": None,
-        "righe_lette": None,
-        "righe_caricate": None,
-        "righe_scartate": None,
-        "errori": []
-    }
-
-
-@api.get("/caricamenti", tags=["Caricamenti"])
-def leggi_caricamenti(
-    limite: int = Query(10, ge=1, le=50),
-    db: Session = Depends(get_db)
-):
-    ultimo_agg = db.execute(text("""
-        SELECT MAX(elaborato_il)
-        FROM solidale.caricamento
-        WHERE stato IN ('completato', 'completato_con_scarti');
-    """)).scalar()
-
-    rows = db.execute(text("""
-        SELECT
-            id, tipo, nome_file, caricato_il, stato, elaborato_il,
-            righe_lette, righe_caricate, righe_scartate, errori
-        FROM solidale.caricamento
-        ORDER BY caricato_il DESC
-        LIMIT :limite;
-    """), {"limite": limite}).mappings().all()
-
-    lista = []
-    for r in rows:
-        lista.append({
-            "id": r["id"],
-            "tipo": r["tipo"],
-            "nome_file": r["nome_file"],
-            "caricato_il": r["caricato_il"].isoformat() if r["caricato_il"] else None,
-            "stato": r["stato"],
-            "elaborato_il": r["elaborato_il"].isoformat() if r["elaborato_il"] else None,
-            "righe_lette": r["righe_lette"],
-            "righe_caricate": r["righe_caricate"],
-            "righe_scartate": r["righe_scartate"],
-            "errori": r["errori"] or []
-        })
-
-    return {
-        "ultimo_aggiornamento": ultimo_agg.isoformat() if ultimo_agg else None,
-        "caricamenti": lista
+        "data": body.data.isoformat(),
+        "punto": body.punto,
+        "categoria_id": body.categoria_id,
+        "prodotto": body.prodotto.strip(),
+        "quantita": float(quantita),
+        "unita": body.unita,
+        "kg": float(kg),
+        "kg_stimato": body.unita == "pz",
+        "causale": body.causale,
+        "operatore": body.operatore
     }

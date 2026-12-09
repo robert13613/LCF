@@ -5,7 +5,7 @@
 --
 -- Qui i parametri sono variabili di psql (:'punto', :'settimana', ...). Nel backend
 -- diventano parametri della query (es. %(punto)s con psycopg); stringa vuota = parametro assente.
--- Prova in locale:  psql -d <db> -v punto=PR03 -v settimana= -v ruolo=coordinatore ... -f query_contratto.sql
+-- Prova in locale:  psql -d <db> -v punto=PR03 -v settimana= -v ruolo=operatore ... -f query_contratto.sql
 -- =====================================================================
 
 -- Gli orari dei messaggi escono con il fuso italiano (impostarlo anche nella connessione del backend)
@@ -94,7 +94,7 @@ SELECT json_build_object(
       'volontari_suggeriti', coalesce((
           SELECT json_agg(json_build_object(
                    'volontario_id', v.vid,
-                   'nome', CASE WHEN p.ruolo = 'coordinatore' THEN ar.nome_o_ragione_sociale END)
+                   'nome', CASE WHEN p.ruolo IN ('operatore','admin') THEN ar.nome_o_ragione_sociale END)
                  ORDER BY v.ord)
           FROM unnest(t.volontari_suggeriti) WITH ORDINALITY AS v(vid, ord)
           LEFT JOIN riservato.anagrafica_riservata ar ON ar.soggetto_id = v.vid), '[]'::json),
@@ -112,45 +112,60 @@ WITH par AS (
   SELECT nullif(:'punto', '') AS punto,
          coalesce(nullif(:'settimana', '')::date,
                   (SELECT max(data_rilevazione) FROM solidale.giacenza)) AS sett,
-         :'ruolo'::text AS ruolo,
-         (SELECT valore FROM solidale.parametro WHERE chiave = 'soglia_rischio_alto')  AS s_alto,
-         (SELECT valore FROM solidale.parametro WHERE chiave = 'soglia_rischio_medio') AS s_medio
+         :'ruolo'::text AS ruolo
+), turni_base AS (
+  SELECT t.id, t.punto_id, t.data, t.fascia,
+         to_char(t.ora_inizio, 'HH24:MI') AS ora_inizio,
+         to_char(t.ora_fine, 'HH24:MI') AS ora_fine
+  FROM solidale.turno t
+  CROSS JOIN par p
+  WHERE t.data BETWEEN p.sett AND p.sett + 6
+    AND (p.punto IS NULL OR t.punto_id = p.punto)
 ), ass AS (
   SELECT t.id AS turno_id, a.id, a.volontario_id, a.stato, a.sostituto_id, a.ore_pianificate,
-         r.probabilita,
-         CASE WHEN r.probabilita IS NULL THEN NULL
-              WHEN r.probabilita >= p.s_alto  THEN 'alto'
-              WHEN r.probabilita >= p.s_medio THEN 'medio'
-              ELSE 'basso' END AS rischio,
-         CASE WHEN p.ruolo = 'coordinatore' THEN ar.nome_o_ragione_sociale END AS nome
-  FROM solidale.turno t
-  JOIN par p ON t.data BETWEEN p.sett AND p.sett + 6 AND (p.punto IS NULL OR t.punto_id = p.punto)
-  JOIN solidale.assegnazione a ON a.turno_id = t.id
-  LEFT JOIN solidale.rischio_assegnazione r ON r.assegnazione_id = a.id
+         CASE WHEN p.ruolo IN ('operatore','admin') THEN ar.nome_o_ragione_sociale END AS nome
+  FROM turni_base t
+  CROSS JOIN par p
+  LEFT JOIN solidale.assegnazione a ON a.turno_id = t.id
   LEFT JOIN riservato.anagrafica_riservata ar ON ar.soggetto_id = a.volontario_id
 ), per_turno AS (
-  SELECT turno_id,
-         CASE max(CASE rischio WHEN 'alto' THEN 3 WHEN 'medio' THEN 2 WHEN 'basso' THEN 1 END)
-              WHEN 3 THEN 'alto' WHEN 2 THEN 'medio' WHEN 1 THEN 'basso' END AS rischio_massimo,
-         json_agg(json_build_object(
-           'assegnazione_id', id, 'volontario_id', volontario_id, 'nome', nome, 'stato', stato,
-           'sostituto_id', sostituto_id, 'ore_pianificate', ore_pianificate,
-           'probabilita_scoperto', probabilita, 'rischio', rischio) ORDER BY id) AS assegnazioni
-  FROM ass GROUP BY turno_id
+  SELECT t.id AS turno_id, t.punto_id, t.data, t.fascia, t.ora_inizio, t.ora_fine,
+         rt.da_rinforzare, rt.probabilita,
+         coalesce(json_agg(json_build_object(
+           'assegnazione_id', a.id, 'volontario_id', a.volontario_id, 'nome', a.nome,
+           'stato', a.stato, 'sostituto_id', a.sostituto_id,
+           'ore_pianificate', a.ore_pianificate) ORDER BY a.id)
+           FILTER (WHERE a.id IS NOT NULL), '[]'::json) AS assegnazioni
+  FROM turni_base t
+  LEFT JOIN solidale.rischio_turno rt ON rt.turno_id = t.id
+  LEFT JOIN ass a ON a.turno_id = t.id
+  GROUP BY t.id, t.punto_id, t.data, t.fascia, t.ora_inizio, t.ora_fine,
+           rt.da_rinforzare, rt.probabilita
+), per_punto AS (
+  SELECT punto_id, max(probabilita) AS probabilita_massima
+  FROM per_turno
+  GROUP BY punto_id
 )
 SELECT json_build_object(
   'settimana', (SELECT sett FROM par),
   'riepilogo', json_build_object(
       'turni',         (SELECT count(*) FROM per_turno),
-      'assegnazioni',  (SELECT count(*) FROM ass),
-      'rischio_alto',  (SELECT count(*) FROM ass WHERE rischio = 'alto'),
-      'rischio_medio', (SELECT count(*) FROM ass WHERE rischio = 'medio')),
+      'assegnazioni',  (SELECT count(*) FROM ass WHERE id IS NOT NULL),
+      'punti', coalesce((SELECT json_agg(json_build_object(
+        'punto_id', punto_id,
+        'termometro', CASE
+          WHEN probabilita_massima IS NULL THEN NULL
+          WHEN probabilita_massima >= 0.30 THEN 'alto'
+          WHEN probabilita_massima >= 0.15 THEN 'medio'
+          ELSE 'basso'
+        END) ORDER BY punto_id) FROM per_punto), '[]'::json)),
   'turni', coalesce((SELECT json_agg(json_build_object(
-      'turno_id', t.id, 'punto_id', t.punto_id, 'data', t.data, 'fascia', t.fascia,
-      'ora_inizio', to_char(t.ora_inizio, 'HH24:MI'), 'ora_fine', to_char(t.ora_fine, 'HH24:MI'),
-      'rischio_massimo', pt.rischio_massimo, 'assegnazioni', pt.assegnazioni)
-      ORDER BY t.data, t.fascia, t.punto_id)
-    FROM per_turno pt JOIN solidale.turno t ON t.id = pt.turno_id), '[]'::json)
+      'turno_id', turno_id, 'punto_id', punto_id, 'data', data, 'fascia', fascia,
+      'ora_inizio', ora_inizio, 'ora_fine', ora_fine,
+      'da_rinforzare', da_rinforzare, 'probabilita_scoperto', probabilita,
+      'assegnazioni', assegnazioni)
+      ORDER BY data, fascia, punto_id)
+    FROM per_turno), '[]'::json)
 ) AS risposta;
 
 -- ---------------------------------------------------------------------
@@ -164,7 +179,7 @@ SELECT json_build_object(
   'sostituti', coalesce((
       SELECT json_agg(json_build_object(
                'posizione', s.posizione, 'volontario_id', s.volontario_id,
-               'nome', CASE WHEN :'ruolo' = 'coordinatore' THEN ar.nome_o_ragione_sociale END,
+               'nome', CASE WHEN :'ruolo' IN ('operatore','admin') THEN ar.nome_o_ragione_sociale END,
                'punteggio', s.punteggio, 'motivi', to_json(s.motivi)) ORDER BY s.posizione)
       FROM solidale.sostituto_suggerito s
       LEFT JOIN riservato.anagrafica_riservata ar ON ar.soggetto_id = s.volontario_id
@@ -185,7 +200,7 @@ UPDATE solidale.assegnazione
  WHERE id = :'assegnazione_id' AND stato <> 'sostituito'
 RETURNING json_build_object('assegnazione_id', id, 'volontario_id', volontario_id, 'stato', stato,
                             'sostituto_id', sostituto_id, 'ore_pianificate', ore_pianificate) AS risposta;
--- Il backend aggiunge nome, probabilita_scoperto e rischio come in GET /api/turni.
+-- La risposta della sostituzione contiene solo i dati dell'assegnazione, senza rischio individuale.
 
 -- ---------------------------------------------------------------------
 -- 7. GET /api/impatto?da=AAAA-MM&a=AAAA-MM&punto=
@@ -266,7 +281,7 @@ WITH par AS (
     AND (p.punto IS NULL OR m.punto_id = p.punto)
     AND (p.da IS NULL OR m.ricevuto_il >= p.da)
     AND (p.a  IS NULL OR m.ricevuto_il <  p.a + 1)
-    AND (p.ruolo = 'coordinatore' OR m.fonte <> 'nota_operatore')
+    AND (p.ruolo IN ('operatore','admin') OR m.fonte <> 'nota_operatore')
 ), voti AS (
   -- recensioni e feedback nel periodo e nel punto scelti (ignora categoria, fonte e pagina)
   SELECT m.* FROM solidale.messaggio m, par p
@@ -350,26 +365,96 @@ VALUES ('feedback_app', now(), :'ruolo_autore', nullif(:'punto_feedback', ''), :
 RETURNING json_build_object('id', id, 'ricevuto_il', ricevuto_il) AS risposta;
 
 -- ---------------------------------------------------------------------
--- 11. POST /api/caricamenti   (multipart: tipo, file)
---     Il backend salva prima il file nello storage di staging (es. Supabase Storage, cartella staging/),
---     poi registra il caricamento. La pipeline lo elabora e aggiorna la riga.
+-- 11. POST /api/giacenze
+--     La chiave primaria (data_rilevazione, punto_id, categoria_id) abilita l'upsert.
+--     kg_stimato è derivato dalla unità e non è una colonna della tabella.
+--     Il backend verifica prima che punto e categoria esistano.
 -- ---------------------------------------------------------------------
-INSERT INTO solidale.caricamento (tipo, nome_file, percorso_file, caricato_da)
-VALUES (:'tipo_caricamento', :'nome_file', :'percorso_file', nullif(:'utente_id', '')::bigint)
-RETURNING json_build_object('id', id, 'tipo', tipo, 'nome_file', nome_file, 'caricato_il', caricato_il, 'stato', stato,
-       'elaborato_il', elaborato_il, 'righe_lette', righe_lette, 'righe_caricate', righe_caricate,
-       'righe_scartate', righe_scartate, 'errori', coalesce(errori, '[]'::jsonb)) AS risposta;
+BEGIN;
+INSERT INTO solidale.giacenza (
+    data_rilevazione, punto_id, categoria_id, quantita, unita, kg, scadenza_piu_vicina
+)
+SELECT
+    :'data_rilevazione'::date,
+    p.id,
+    c.id,
+    ROUND(:'quantita'::numeric, 2),
+    :'unita'::solidale.unita_misura,
+    ROUND(CASE
+        WHEN :'unita' = 'kg' THEN ROUND(:'quantita'::numeric, 2)
+        ELSE ROUND(:'quantita'::numeric, 2) * c.peso_medio_pz_kg
+    END, 2),
+    nullif(:'scadenza_piu_vicina', '')::date
+FROM solidale.punto_ritiro p
+JOIN solidale.categoria_prodotto c ON c.id = :'categoria_id'::smallint
+WHERE p.id = :'punto'
+  AND :'quantita'::numeric > 0
+  AND extract(isodow FROM :'data_rilevazione'::date) = 1
+  AND (:'unita' = 'kg' OR c.peso_medio_pz_kg IS NOT NULL)
+ON CONFLICT (data_rilevazione, punto_id, categoria_id) DO UPDATE SET
+    quantita = EXCLUDED.quantita,
+    unita = EXCLUDED.unita,
+    kg = EXCLUDED.kg,
+    scadenza_piu_vicina = EXCLUDED.scadenza_piu_vicina
+RETURNING json_build_object(
+    'data_rilevazione', data_rilevazione,
+    'punto', punto_id,
+    'categoria_id', categoria_id,
+    'quantita', quantita,
+    'unita', unita,
+    'kg', kg,
+    'kg_stimato', unita = 'pz',
+    'scadenza_piu_vicina', scadenza_piu_vicina
+) AS risposta;
+COMMIT;
 
 -- ---------------------------------------------------------------------
--- 12. GET /api/caricamenti?limite=10
+-- 12. POST /api/scarti
+--     Il backend verifica prima il punto, la categoria e un operatore attivo
+--     con ruolo applicativo operatore/admin; la causale è vincolata dall'ENUM.
+--     La tabella usa prodotto_originale e causale_originale; non ha kg_stimato.
 -- ---------------------------------------------------------------------
-SELECT json_build_object(
-  'ultimo_aggiornamento', (SELECT max(elaborato_il) FROM solidale.caricamento
-                           WHERE stato IN ('completato', 'completato_con_scarti')),
-  'caricamenti', coalesce((SELECT json_agg(json_build_object(
-       'id', id, 'tipo', tipo, 'nome_file', nome_file, 'caricato_il', caricato_il, 'stato', stato,
-       'elaborato_il', elaborato_il, 'righe_lette', righe_lette, 'righe_caricate', righe_caricate,
-       'righe_scartate', righe_scartate, 'errori', coalesce(errori, '[]'::jsonb)) ORDER BY caricato_il DESC)
-     FROM (SELECT * FROM solidale.caricamento ORDER BY caricato_il DESC
-           LIMIT coalesce(nullif(:'limite', '')::int, 10)) c), '[]'::json)
+BEGIN;
+INSERT INTO solidale.scarto (
+    data, punto_id, categoria_id, prodotto_originale, quantita, unita,
+    kg, causale, causale_originale, operatore_id
+)
+SELECT
+    :'data'::date,
+    p.id,
+    c.id,
+    trim(:'prodotto'),
+    ROUND(:'quantita'::numeric, 2),
+    :'unita'::solidale.unita_misura,
+    ROUND(CASE
+        WHEN :'unita' = 'kg' THEN ROUND(:'quantita'::numeric, 2)
+        ELSE ROUND(:'quantita'::numeric, 2) * c.peso_medio_pz_kg
+    END, 2),
+    :'causale'::solidale.causale_scarto,
+    :'causale',
+    o.id
+FROM solidale.punto_ritiro p
+JOIN solidale.categoria_prodotto c ON c.id = :'categoria_id'::smallint
+JOIN solidale.operatore o ON o.id = :'operatore'
+JOIN riservato.utente u
+  ON u.soggetto_id = o.id
+ AND u.ruolo IN ('operatore', 'admin')
+ AND u.attivo = true
+WHERE p.id = :'punto'
+  AND :'quantita'::numeric > 0
+  AND length(trim(:'prodotto')) > 0
+  AND (:'unita' = 'kg' OR c.peso_medio_pz_kg IS NOT NULL)
+RETURNING json_build_object(
+    'id', id,
+    'data', data,
+    'punto', punto_id,
+    'categoria_id', categoria_id,
+    'prodotto', prodotto_originale,
+    'quantita', quantita,
+    'unita', unita,
+    'kg', kg,
+    'kg_stimato', unita = 'pz',
+    'causale', causale,
+    'operatore', operatore_id
 ) AS risposta;
+COMMIT;
