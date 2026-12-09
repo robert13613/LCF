@@ -110,24 +110,24 @@ class NuovaDonazione(BaseModel):
 ### 4.5 Messaggi e Feedback (`Tag: Messaggi`)
 - **`GET /api/messaggi`**
   - **Query Params:** `categoria`, `fonte`, `punto` (`^PR\d{2}$`), `da` (`date`), `a` (`date`), `pagina` (default `1`, `>= 1`), `per_pagina` (default `20`, `1..100`).
-  - **Risposta (`200 OK`):** restituisce i messaggi paginati (escludendo `fonte = 'nota_operatore'`), i conteggi per `categoria_predetta` e il blocco `soddisfazione` (voto medio, distribuzione sentiment `positivo`/`neutro`/`negativo` e storico mensile).
+  - **Risposta (`200 OK`):** restituisce i messaggi paginati; `fonte = 'nota_operatore'` è visibile solo ai ruoli `operatore` e `admin`. Include i conteggi per `categoria_predetta` e il blocco `soddisfazione` (voto medio, distribuzione sentiment `positivo`/`neutro`/`negativo` e storico mensile).
 
 - **`POST /api/feedback`**
   - **Body:** `NuovoFeedback`.
   - **Risposta (`201 Created`):** verifica l'eventuale `punto_id`, anonimizza `commento` con `anonimizza_testo()`, salva il record in `solidale.messaggio` con `fonte = 'feedback_app'` e restituisce `id` e `ricevuto_il`.
 
-### 4.6 Donazioni e Caricamenti (`Tag: Donazioni`, `Tag: Caricamenti`)
+### 4.6 Donazioni, giacenze e scarti (`Tag: Donazioni`, `Tag: Giacenze e scarti`)
 - **`POST /api/donazioni`**
   - **Body:** `NuovaDonazione`.
   - **Risposta (`201 Created`):** verifica donatore, punto e categorie; per le righe in `"pz"` calcola il peso stimato (`quantita * peso_medio_kg`, fallback `0.5 kg`, con `kg_stimato = true`); genera l'ID progressivo `DON-xxxxx` e inserisce i record in `solidale.donazione`, `solidale.riga_donazione` e `solidale.storico_stato_donazione` con stato iniziale `"offerta"`.
 
-- **`POST /api/caricamenti`**
-  - **Form Data:** `tipo` (`"giacenze"` \| `"scarti"`), `file` (`UploadFile` `.xlsx`, max `5 MB`).
-  - **Risposta (`202 Accepted`):** salva il file in `staging/<timestamp_unix>_<nome_sicuro>` e crea un record in `solidale.caricamento` con `stato = 'in_attesa'`.
+- **`POST /api/giacenze`**
+  - **Body:** `NuovaGiacenza` (`punto`, `data_rilevazione` di lunedì, `categoria_id`, `quantita > 0`, `unita`, `scadenza_piu_vicina` facoltativa).
+  - **Risposta (`201 Created`):** verifica punto e categoria, converte `pz` con `peso_medio_pz_kg` e inserisce o aggiorna la chiave composta `(data_rilevazione, punto_id, categoria_id)` su `solidale.giacenza`. `kg_stimato` è restituito come dato derivato, non persistito.
 
-- **`GET /api/caricamenti`**
-  - **Query Params:** `limite` (default `10`, `1..50`).
-  - **Risposta (`200 OK`):** restituisce `ultimo_aggiornamento` (ultimo `elaborato_il` completato) e la lista degli ultimi caricamenti ordinati per `caricato_il DESC`.
+- **`POST /api/scarti`**
+  - **Body:** `NuovoScarto` (`punto`, `data`, `categoria_id`, `prodotto`, `quantita > 0`, `unita`, `causale`, `operatore`).
+  - **Risposta (`201 Created`):** verifica punto, categoria e utente operatore attivo con ruolo applicativo `operatore` o `admin`; inserisce su `solidale.scarto`, mappando `prodotto` a `prodotto_originale` e `causale` a `causale_originale`. `kg_stimato` è restituito come dato derivato.
 
 ---
 
@@ -146,16 +146,16 @@ Ogni errore gestito dagli endpoint solleva `ApiError(status_code, codice, messag
 
 | Status HTTP | Codice Errore | Quando viene restituito |
 | :--- | :--- | :--- |
-| **`400 Bad Request`** | `parametro_non_valido` | Parametri query/path malformati o data `settimana` non corrispondente a un lunedì. |
+| **`400 Bad Request`** | `parametro_non_valido` | Parametri query/path malformati o data `settimana`/`data_rilevazione` non corrispondente a un lunedì. |
 | **`404 Not Found`** | `non_trovato` | `punto_id` o `assegnazione_id` inesistente nel database. |
 | **`409 Conflict`** | `gia_sostituito` | Tentativo di sostituire un'assegnazione turno già sostituita in precedenza. |
-| **`422 Unprocessable Entity`** | `dati_non_validi` / `sostituto_non_valido` / `file_non_valido` | Errori nel body JSON, riferimenti inesistenti (`donatore_id`, `categoria_id`), sostituto non attivo/occupato, oppure file upload non `.xlsx` / superiore a `5 MB`. |
+| **`422 Unprocessable Entity`** | `dati_non_validi` / `sostituto_non_valido` | Errori nel body JSON, riferimenti inesistenti (`donatore_id`, `categoria_id`) o operatore di scarto inesistente/non attivo/non abilitato, sostituto non attivo/occupato. |
 
 ---
 
 ## 6. Note per il Deploy su Azure
 
-- **Cartella `staging/`:** l'endpoint `POST /api/caricamenti` salva temporaneamente i file Excel ricevuti nella directory relativa `staging/`. Su Azure App Service o Container Apps, assicurarsi che la pipeline di elaborazione consumi i file da tale percorso oppure montare uno storage persistente (es. Azure Files / Blob Storage) se il container viene riavviato frequentemente.
+- La tabella `solidale.caricamento` resta nello schema database ma non è utilizzata dagli endpoint della versione 0.2.1.
 
 
 

@@ -1,4 +1,4 @@
-# Contratto API – bozza v0.2 (23/11/2026)
+# Contratto API – versione 0.2.1
 
 Il contratto tra team dati (DAI) e team web (WSA): quali richieste fa l'app, con quali parametri,
 e quali campi riceve (nome, tipo, unità). Si congela dopo l'approvazione di Mattia e Tommaso (card W1-09).
@@ -28,15 +28,15 @@ Lo schema del database a cui si riferisce il contratto è `docs/schema/buby_soli
 | Tutte | `GET /api/anagrafiche` | punti, categorie, settimane disponibili |
 | Scadenze | `GET /api/scadenze?punto=PR03&settimana=2026-10-26` | lista FEFO con urgenza e previsione della settimana dopo |
 | Scadenze | `GET /api/trasferimenti?settimana=` | trasferimenti suggeriti e messaggio per i volontari (Salva-scadenze) |
-| Turni | `GET /api/turni?punto=&settimana=` | turni con probabilità di restare scoperti |
+| Turni | `GET /api/turni?punto=&settimana=` | probabilità e indicazione di rinforzo per turno, termometro per punto |
 | Turni | `GET /api/assegnazioni/T04425/sostituti` | classifica dei sostituti |
 | Turni | `POST /api/assegnazioni/T04425/sostituzione` | registra il sostituto |
 | Impatto | `GET /api/impatto?da=2025-09&a=2026-10&punto=` | totali e serie mensile, con le ipotesi |
 | Messaggi | `GET /api/messaggi?categoria=&punto=&pagina=` | messaggi anonimizzati e classificati, con sentiment e blocco "soddisfazione" (voto medio e distribuzione 1–5) |
 | Form donazione | `POST /api/donazioni` | crea una donazione con stato "offerta" |
 | Form feedback | `POST /api/feedback` | salva un feedback: chi lo dà, voto 1–5, punto e commento facoltativi |
-| Caricamento file | `POST /api/caricamenti` | registra un file di giacenze o scarti caricato dall'app (stato "in_attesa") |
-| Caricamento file | `GET /api/caricamenti` | elenco dei caricamenti con esito: righe lette, caricate, scartate ed errori |
+| Form giacenze | `POST /api/giacenze` | inserisce o aggiorna la giacenza per data, punto e categoria |
+| Form scarti | `POST /api/scarti` | registra uno scarto validando categoria, causale e operatore |
 
 ## Come si usa nello sviluppo
 
@@ -48,8 +48,11 @@ Lo schema del database a cui si riferisce il contratto è `docs/schema/buby_soli
 ## Verifiche fatte
 
 - `openapi.yaml` è una specifica OpenAPI 3.0 valida.
-- Schema v1.1 caricato su PostgreSQL 16 con dati di prova: tutte le query girano e ogni risposta rispetta il contratto,
-  anche con ruolo non coordinatore (nomi nascosti, note degli operatori escluse).
+- Le colonne usate dalle nuove query sono state confrontate con lo schema v1.1; i flussi delle due route
+  sono stati verificati con sessioni database simulate. L'esecuzione SQL su un PostgreSQL reale resta da fare.
+- Le giacenze sono uniche per data, punto e categoria; il `kg_stimato` restituito dall'API è derivato dall'unità,
+  perché non è una colonna delle tabelle `solidale.giacenza` e `solidale.scarto`.
+- I ruoli `operatore` e `admin` possono vedere i nomi dei volontari e le note degli operatori.
 - Prism parte dal file e risponde con gli esempi; rifiuta le richieste senza i parametri obbligatori.
 
 ## Regole

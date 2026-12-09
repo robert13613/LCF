@@ -66,3 +66,21 @@ finally:
     # Chiudi sempre la sessione alla fine
     sessione.close()
 ```
+
+---
+
+## Migrazione rischio di scopertura per turno
+
+Applicare `../../db/migrazione_rischio_turno.sql` dopo lo schema iniziale. La migrazione crea
+`solidale.rischio_turno` con una riga per turno:
+
+| Colonna | Tipo | Vincolo / significato |
+|---|---|---|
+| `turno_id` | `bigint` | PK e FK verso `solidale.turno(id)`, cancellazione a cascata |
+| `probabilita` | `numeric(4,3)` | obbligatoria, compresa tra 0 e 1 |
+| `da_rinforzare` | `boolean` | indicazione del modello, obbligatoria |
+| `aggiornato_il` | `timestamptz` | default `now()`, aggiornato automaticamente a ogni modifica |
+
+`solidale.rischio_assegnazione` viene deprecata ma non eliminata: i risultati storici
+restano disponibili durante la migrazione dei produttori dati. Il backend e le nuove query
+leggono solo `solidale.rischio_turno`.
