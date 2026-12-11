@@ -9,8 +9,9 @@ from login import esegui_login
 
 #  dati dell'utente per il test 
 # Email: test@buby.it
-# Ruolo: coordinatore
+# Ruolo: operatore
 # Soggetto ID: TEST01
+# passworrd:BubyTest123
 
 def test_login_locale():
     print("=== TEST LOGIN BUBY SOLIDALE ===")

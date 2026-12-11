@@ -3,7 +3,7 @@
 Documentazione tecnica della logica di autenticazione utenti del backend.
 
 ## Scopo
-Il modulo verifica le credenziali inserite dall'utente confrontandole con i dati salvati nello schema `riservato` del database PostgreSQL (Supabase). In caso di successo, conferma l'accesso e restituisce il ruolo dell'utente (`amministratore`, `coordinatore`/`operatore`, `volontario`) e il suo `soggetto_id`.
+Il modulo verifica le credenziali inserite dall'utente confrontandole con i dati salvati nello schema `riservato` del database PostgreSQL (Supabase). In caso di successo, conferma l'accesso e restituisce il ruolo dell'utente (`admin`, `operatore`, `volontario`) e il suo `soggetto_id`.
 
 ## Dipendenze del modulo
 * `login/login.py` – Contiene la logica di controllo e verifica password.

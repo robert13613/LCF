@@ -5,18 +5,16 @@ venvBackend/
 venv*/
 .venv/
 .env
-.env.*
-secrets/
+**/.env
+*.env
+!.env.example
 
-# ==========================================
-# 🛑 SICUREZZA E DATI PERSONALI (GDPR)
-# ==========================================
-# Blocca i file dati reali del committente per evitare data breach accidentali
-*.xlsx
-*.xls
-*.docx
-*.csv
-*.json
+# Python virtual environments
+venv/
+.venv/
+env/
+venvBackend/
+**/venvBackend/
 
 # Eccezioni per i file di configurazione Node/TypeScript
 !package.json
@@ -27,12 +25,10 @@ secrets/
 # 🐍 PYTHON (Backend & Pipeline Dati)
 # ==========================================
 __pycache__/
+**/__pycache__/
 *.py[cod]
 *$py.class
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-*.log
+*.so
 
 # ==========================================
 # 🟢 NODE.JS (Frontend App Web)
