@@ -2,6 +2,8 @@
 # AMBIENTI E SEGRETI
 # ==========================================
 venvBackend/
+venv*/
+.venv/
 .env
 .env.*
 secrets/
@@ -16,8 +18,10 @@ secrets/
 *.csv
 *.json
 
-# Eccezione: consenti solo i file di mock (de-commenta se necessario)
-# !mock_data.json 
+# Eccezioni per i file di configurazione Node/TypeScript
+!package.json
+!package-lock.json
+!tsconfig*.json
 
 # ==========================================
 # 🐍 PYTHON (Backend & Pipeline Dati)
