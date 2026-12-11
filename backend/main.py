@@ -1,15 +1,13 @@
 import os
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from server.server_web import api as server_web_router, ApiError
-from WRDati.scrittura_dati import router as wr_dati_router
-
-# Quando trasformerai il login in un APIRouter, ti basterà decommentare questa riga:
-# from login.login import router as login_router
+from login.autenticazione import get_current_user
+from login.login import router as login_router
 
 app = FastAPI(title="Buby Solidale – API", version="0.2.1")
 
@@ -47,9 +45,18 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
 
 
 # Collega tutti i moduli dell'applicazione
-app.include_router(server_web_router)
-app.include_router(wr_dati_router)
-# app.include_router(login_router)
+@app.get("/")
+def root():
+    return {"servizio": "Buby Solidale API"}
+
+
+@app.get("/health")
+def health():
+    return {"stato": "ok"}
+
+
+app.include_router(login_router)
+app.include_router(server_web_router, dependencies=[Depends(get_current_user)])
 
 if __name__ == "__main__":
     host = os.getenv("HOST", "0.0.0.0")

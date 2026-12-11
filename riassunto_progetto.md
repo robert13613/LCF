@@ -92,18 +92,18 @@ Sono esclusi ambienti virtuali, `.git`, cache, dipendenze installate e file temp
 | `backend/CollegamentoDB/Prova.py` | File vuoto. |
 | `backend/CollegamentoDB/test_chiamata.py` | Esempio esplorativo di query ORM per volontari; usa nomi/modello di tabella non coerenti con lo schema SQL versionato. |
 | `backend/CollegamentoDB/readme` | Istruzioni di setup dell'ambiente virtuale e delle dipendenze. |
-| `backend/login/login.py` | Funzione `esegui_login(email, password)`: cerca l'utente ORM e verifica l'hash con bcrypt. |
+| `backend/login/login.py` | Router JWT `/api/auth`, verifica bcrypt e helper CLI `esegui_login`. |
 | `backend/login/prova.py` | Prova manuale interattiva del login da terminale. |
 | `backend/login/readme` | Documentazione del login e di `riservato.utente`; alcuni percorsi/documenti citati non corrispondono ai file attuali. |
 | `backend/models/utente.py` | Modello SQLAlchemy per `riservato.utente`. |
 | `backend/models/turni.py`, `backend/models/volontario.py` | File vuoti: non definiscono modelli ORM. |
 | `backend/server/server_web.py` | Router FastAPI `/api`, query SQL, validazione Pydantic e logica per API operative. |
 | `backend/server/readme` | Documentazione del router principale e delle sue regole operative. |
-| `backend/WRDati/lettura_dati.py` | Letture SQL parametrizzate di anagrafiche, turni, scadenze, feedback e segnalazioni. |
-| `backend/WRDati/scrittura_dati.py` | Schemi Pydantic, scritture/aggiornamenti e router FastAPI `/api/dati`. |
-| `backend/WRDati/test_wr_dati.py` | Test manuale DB: connessione, inserimento feedback, rilettura e cancellazione del record di prova. |
-| `backend/WRDati/README.md` | Documenta funzioni, API e modalità d'esecuzione del test WRDati. |
-| `backend/main.py` | Entry point FastAPI: CORS, error handlers, inclusione dei router e avvio Uvicorn. |
+| `backend/WRDati/lettura_dati.py` | Lettura SQL parametrizzata delle segnalazioni usata dal router principale. |
+| `backend/WRDati/scrittura_dati.py` | Schemi e helper SQL di creazione/aggiornamento delle segnalazioni. |
+| `backend/WRDati/test_wr_dati.py` | Test unitari della validazione del payload segnalazione. |
+| `backend/WRDati/README.md` | Documenta gli helper e i relativi endpoint nel router principale. |
+| `backend/main.py` | Entry point FastAPI: CORS, error handlers, autenticazione, rotte pubbliche e avvio Uvicorn. |
 | `backend/documentazione_database.md` | Descrive `DatabaseManager` e i nomi delle variabili DB richieste. |
 | `backend/requirements.txt` | Dipendenze Python pin-nate del backend; non contiene manifest per pipeline o frontend. |
 | `docs/api/openapi.yaml` | Contratto OpenAPI 3.0 v0.2 con le 12 operazioni API del contratto. |
@@ -172,27 +172,18 @@ Gli endpoint seguenti sono quelli dichiarati dai router caricati in `backend/mai
 | POST | `/api/caricamenti` | `backend/server/server_web.py` | `multipart/form-data`: `tipo` (`giacenze`/`scarti`) e `file` `.xlsx` fino a 5 MB. | Implementato come staging e registrazione DB (202); non elabora il file e usa un nome colonna diverso dallo schema v1.1. |
 | GET | `/api/caricamenti` | `backend/server/server_web.py` | Query `limite`, default 10, intervallo 1–50. | Implementato nel codice; schema DB da allineare/verificare. |
 
-### Router `WRDati.router` — prefisso `/api/dati`
+### Autenticazione e segnalazioni
 
 | Metodo HTTP | URL completo | File di definizione | Parametri/body attesi | Stato |
 |---|---|---|---|---|
-| GET | `/api/dati/anagrafiche` | `backend/WRDati/scrittura_dati.py` | Nessuno. | Implementato; delega a `lettura_dati.py`. |
-| GET | `/api/dati/turni` | `backend/WRDati/scrittura_dati.py` | Query facoltative: `punto` (`PRnn`), `settimana` (lunedì). | Implementato; query DB. |
-| GET | `/api/dati/scadenze` | `backend/WRDati/scrittura_dati.py` | `punto` obbligatorio (`PRnn`); `settimana` facoltativa (lunedì). | Implementato; query DB. |
-| GET | `/api/dati/feedback` | `backend/WRDati/scrittura_dati.py` | Query facoltative: `feedback_id` positivo; `limite` default 50, 1–100. | Implementato; legge solo `fonte = 'feedback_app'`. |
-| POST | `/api/dati/feedback` | `backend/WRDati/scrittura_dati.py` | JSON: `ruolo_autore` (volontario/beneficiario/donatore/visitatore), `voto` 1–5; `punto_id` e `commento` facoltativi. | Implementato; anonimizza e inserisce in `solidale.messaggio` (201). |
-| GET | `/api/dati/segnalazioni` | `backend/WRDati/scrittura_dati.py` | Query facoltative: `stato` (aperta/in_gestione/chiusa), `limite` default 50, 1–100. | Implementato; legge da `solidale.segnalazione`. |
-| POST | `/api/dati/segnalazioni` | `backend/WRDati/scrittura_dati.py` | JSON: `categoria` obbligatoria; `origine` app/messaggio (default app); priorità bassa/media/alta; testo, ruolo, `messaggio_id`, `donazione_id`, `punto_id`, `turno_id` facoltativi. Richiede almeno un riferimento tra donazione/punto/turno; per origine messaggio richiede `messaggio_id`. | Implementato; inserisce in `solidale.segnalazione` (201). |
-| PATCH | `/api/dati/segnalazioni/{segnalazione_id}` | `backend/WRDati/scrittura_dati.py` | Path intero; JSON `{"stato": "aperta" \| "in_gestione" \| "chiusa"}`. | Implementato; aggiorna lo stato, 404 se non trovato. |
-
-### Login e prove isolate
-
-| Metodo HTTP | URL completo | File di definizione | Parametri/body attesi | Stato |
-|---|---|---|---|---|
-| — | Nessun endpoint login registrato | `backend/login/login.py`, `backend/main.py` | È una funzione Python `esegui_login(email, password)`, non un router HTTP. L'inclusione del router login in `main.py` è commentata e il modulo non definisce un `APIRouter`. | Helper di autenticazione abbozzato, non API. |
+| POST | `/api/auth/login` | `backend/login/login.py` | JSON con email e password; verifica l'hash bcrypt e restituisce un JWT e i dati pubblici dell'utente. | Pubblico; token HS256 con scadenza configurabile. |
+| GET | `/api/auth/me` | `backend/login/login.py` | Header `Authorization: Bearer <token>`. | Protetto; restituisce l'utente autenticato. |
+| GET | `/api/segnalazioni` | `backend/server/server_web.py` | Query facoltative: `stato` e `limite` (1–100). | Protetto; legge da `solidale.segnalazione`. |
+| POST | `/api/segnalazioni` | `backend/server/server_web.py` | JSON con categoria, priorità e almeno un riferimento tra donazione/punto/turno. | Protetto; anonimizza il testo e crea una segnalazione (201). |
+| PATCH | `/api/segnalazioni/{segnalazione_id}` | `backend/server/server_web.py` | JSON `{"stato": "aperta" \| "in_gestione" \| "chiusa"}`. | Protetto; aggiorna lo stato, 404 se non trovato. |
 | POST | `/api/somma` | `prova/backendProva/api_test.py` | JSON con `numero1` e `numero2` numerici. | Mock/dimostrazione separata; non montato nell'app backend principale. |
 
-Il contratto `docs/api/openapi.yaml` descrive 12 operazioni `/api`; non include gli 8 endpoint aggiuntivi `/api/dati`. La documentazione menziona Prism come mock server, ma Prism non è un'app frontend/backend implementata nel workspace.
+Tutte le rotte `/api` richiedono autenticazione Bearer, salvo `POST /api/auth/login`. `GET /` e `GET /health` restano pubbliche.
 
 ## 4. Database e modelli
 
@@ -237,10 +228,10 @@ Questi punti richiedono un allineamento tra query e database reale prima di cons
 ### Incompleto o non presente
 
 - **Frontend:** directory vuota salvo `.gitkeep`; non ci sono pagine applicative, package manager, manifest o test.
-- **Autenticazione:** esiste solo la funzione `esegui_login`; non è esposta come endpoint né collegata all'app FastAPI. `login.py` importa `bcrypt`, che non è elencato in `backend/requirements.txt`.
+- **Autenticazione:** il login emette JWT e tutte le rotte operative sono protette; configurare `JWT_SECRET` in produzione.
 - **Upload Excel:** `POST /api/caricamenti` salva il file in `staging/` e registra stato `in_attesa`; nel codice backend non si trova un worker che elabori il file o aggiorni l'esito.
 - **Pipeline:** il flow dipende da file Excel locali (anagrafiche, donazioni, giacenze/scarti e turni) che non fanno parte dell'albero del repository. Non esiste un requirements file separato per pipeline; `Prefect`, pandas e python-docx non sono dichiarati nel requirements backend. Anche il notebook spaCy installa il modello separatamente.
-- **Contratto:** le API `/api/dati` sono implementate ma assenti dal contratto OpenAPI v0.2.
+- **Contratto:** aggiornare anche la versione HTML generata dopo modifiche a `docs/api/openapi.yaml`.
 - **Test:** sono presenti prove manuali/script e assert negli script ETL; non si trova una suite pytest o una configurazione test condivisa.
 - **Modelli ORM:** mapping applicativi per turni e volontari non implementati.
 

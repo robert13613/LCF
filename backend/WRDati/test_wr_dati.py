@@ -1,85 +1,72 @@
-import sys
-from uuid import uuid4
-from pathlib import Path
+import unittest
+from unittest.mock import Mock, patch
 
-from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
 
-sys.path.append(str(Path(__file__).resolve().parents[1]))
-
-from CollegamentoDB.collegamentoDB import db
-from WRDati.lettura_dati import ErroreLetturaDati, leggi_feedback
-from WRDati.scrittura_dati import (
-    ErroreScritturaDati,
-    NuovoFeedback,
-    inserisci_feedback,
-)
+from WRDati.lettura_dati import leggi_segnalazioni
+from WRDati.scrittura_dati import NuovaSegnalazione, inserisci_segnalazione
 
 
-def esegui_test() -> bool:
-    sessione = None
-    feedback_id = None
-    riuscito = True
+class TestNuovaSegnalazione(unittest.TestCase):
+    def test_requires_at_least_one_entity_reference(self):
+        with self.assertRaises(ValidationError):
+            NuovaSegnalazione(categoria="turno_scoperto")
 
-    try:
-        with db.engine.connect() as connessione:
-            connessione.execute(text("SELECT 1"))
-        print("OK - Connessione al database verificata.")
-    except SQLAlchemyError as exc:
-        print(f"ERRORE - Connessione al database non riuscita: {exc}")
-        return False
-
-    sessione = db.get_session()
-    try:
-        try:
-            dati = NuovoFeedback(
-                ruolo_autore="visitatore",
-                voto=5,
-                commento=f"Test automatico WRDati {uuid4().hex}",
+    def test_message_origin_requires_message_id(self):
+        with self.assertRaises(ValidationError):
+            NuovaSegnalazione(
+                origine="messaggio",
+                categoria="turno_scoperto",
+                punto_id="PR03",
             )
-            risultato = inserisci_feedback(sessione, dati)
-            feedback_id = risultato["id"]
-            print(f"OK - Feedback di prova salvato (id {feedback_id}).")
-        except ErroreScritturaDati as exc:
-            print(f"ERRORE - Inserimento del feedback: {exc}")
-            riuscito = False
 
-        if feedback_id is not None:
-            try:
-                risultati = leggi_feedback(sessione, feedback_id=feedback_id, limite=1)
-                if not risultati or risultati[0]["id"] != feedback_id:
-                    raise ErroreLetturaDati(
-                        "Il feedback appena salvato non è stato trovato."
-                    )
-                print("OK - Il feedback salvato è stato riletto correttamente.")
-            except ErroreLetturaDati as exc:
-                print(f"ERRORE - Verifica del feedback: {exc}")
-                riuscito = False
-            finally:
-                try:
-                    sessione.execute(
-                        text("DELETE FROM solidale.messaggio WHERE id = :id;"),
-                        {"id": feedback_id},
-                    )
-                    sessione.commit()
-                    print("OK - Dato di prova rimosso.")
-                except SQLAlchemyError as exc:
-                    sessione.rollback()
-                    print(f"ERRORE - Rimozione del dato di prova: {exc}")
-                    riuscito = False
-        else:
-            print(
-                "ERRORE - Lettura non eseguita: nessun feedback di prova da verificare."
-            )
-            print("OK - Nessun dato di prova da rimuovere.")
-    finally:
-        try:
-            if sessione.in_transaction():
-                sessione.rollback()
-        finally:
-            sessione.close()
-    return riuscito
+    def test_accepts_valid_app_report(self):
+        report = NuovaSegnalazione(
+            categoria="turno_scoperto",
+            punto_id="PR03",
+        )
+        self.assertEqual(report.origine, "app")
+        self.assertEqual(report.priorita, "media")
+
+
+class TestOperazioniDatabaseSegnalazioni(unittest.TestCase):
+    def test_reads_reports_from_mocked_session(self):
+        risultato = Mock()
+        risultato.mappings.return_value.all.return_value = [{"id": 21}]
+        sessione = Mock(spec=Session)
+
+        with patch.object(
+            sessione,
+            "execute",
+            return_value=risultato,
+        ) as execute:
+            righe = leggi_segnalazioni(sessione, stato="aperta", limite=10)
+
+        self.assertEqual(righe, [{"id": 21}])
+        self.assertEqual(execute.call_args.args[1], {"limite": 10, "stato": "aperta"})
+        sessione.rollback.assert_not_called()
+
+    def test_inserts_report_with_mocked_session(self):
+        risultato = Mock()
+        risultato.scalar_one.return_value = 22
+        sessione = Mock(spec=Session)
+        dati = NuovaSegnalazione(
+            categoria="turno_scoperto",
+            punto_id="PR03",
+        )
+
+        with patch.object(
+            sessione,
+            "execute",
+            return_value=risultato,
+        ) as execute:
+            segnalazione_id = inserisci_segnalazione(sessione, dati)
+
+        self.assertEqual(segnalazione_id, 22)
+        self.assertEqual(execute.call_args.args[1]["punto_id"], "PR03")
+        sessione.commit.assert_called_once_with()
 
 
 if __name__ == "__main__":
-    sys.exit(0 if esegui_test() else 1)
+    unittest.main()
