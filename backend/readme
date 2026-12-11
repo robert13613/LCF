@@ -93,7 +93,7 @@ Una volta avviato il server, la documentazione interattiva Swagger UI è disponi
 - **Gestione centralizzata degli errori:**
   - `ApiError` (`api_error_handler`): intercetta gli errori applicativi sollevati dagli endpoint e restituisce un payload JSON standardizzato `{"errore": {"codice": "...", "messaggio": "..."}}` con lo status HTTP corrispondente (`400`, `404`, `409`, `422`).
   - `RequestValidationError` (`validation_error_handler`): intercetta gli errori di validazione Pydantic; restituisce **HTTP 422** (`dati_non_validi`) se l'errore riguarda il corpo della richiesta (`body`), oppure **HTTP 400** (`parametro_non_valido`) se riguarda parametri di query o percorso.
-- **Collegamento modulare (`include_router`):** monta il router delle API operative (`server.server_web.api`) ed è predisposto per collegare il router di autenticazione (`login.login.router`).
+- **Collegamento modulare (`include_router`):** monta le rotte operative protette (`server.server_web.api`) e il router JWT (`login.login.router`). Restano pubblici `GET /`, `GET /health` e `POST /api/auth/login`.
 - **Predisposizione Cloud (Azure):** legge dinamicamente `HOST` (default `0.0.0.0`) e `PORT` (default `8000`) dalle variabili d'ambiente per garantire compatibilità immediata con il deploy su Microsoft Azure.
 ````[cite: 7, 8, 9]
 

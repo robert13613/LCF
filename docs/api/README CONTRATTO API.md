@@ -15,13 +15,17 @@ e quali campi riceve (nome, tipo, unità). Si congela dopo l'approvazione di Mat
 
 | File | A cosa serve | Chi lo usa |
 |---|---|---|
-| `openapi.yaml` | Il contratto: 12 richieste, campi, tipi, unità ed esempi. **È il file che fa fede** | tutti |
+| `openapi.yaml` | Il contratto: 17 operazioni, autenticazione, campi, tipi, unità ed esempi. **È il file che fa fede** | tutti |
 | `contratto_api.html` | Versione leggibile generata da `openapi.yaml` (non si modifica a mano) | tutti |
 | `query_contratto.sql` | Una query SQL per richiesta, che restituisce già il JSON del contratto | Mattia (backend) |
 
 Lo schema del database a cui si riferisce il contratto è `docs/schema/buby_solidale_schema_v1.1.sql`.
 
-## Le 12 richieste
+## Le 17 operazioni
+
+Tutte le operazioni `/api` richiedono un token Bearer, eccetto il login. Le credenziali
+si inviano a `POST /api/auth/login`; il token restituito va passato nell'header
+`Authorization: Bearer <access_token>`. `GET /api/auth/me` restituisce l'utente associato.
 
 | Schermata | Richiesta | Cosa restituisce |
 |---|---|---|
@@ -35,6 +39,9 @@ Lo schema del database a cui si riferisce il contratto è `docs/schema/buby_soli
 | Messaggi | `GET /api/messaggi?categoria=&punto=&pagina=` | messaggi anonimizzati e classificati, con sentiment e blocco "soddisfazione" (voto medio e distribuzione 1–5) |
 | Form donazione | `POST /api/donazioni` | crea una donazione con stato "offerta" |
 | Form feedback | `POST /api/feedback` | salva un feedback: chi lo dà, voto 1–5, punto e commento facoltativi |
+| Segnalazioni | `GET /api/segnalazioni` | elenca le segnalazioni, facoltativamente filtrate per stato |
+| Segnalazioni | `POST /api/segnalazioni` | crea una segnalazione |
+| Segnalazioni | `PATCH /api/segnalazioni/{segnalazione_id}` | aggiorna lo stato di una segnalazione |
 | Form giacenze | `POST /api/giacenze` | inserisce o aggiorna la giacenza per data, punto e categoria |
 | Form scarti | `POST /api/scarti` | registra uno scarto validando categoria, causale e operatore |
 

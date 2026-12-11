@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import List, Optional, Literal
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Path as PathParameter, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -13,6 +13,17 @@ from sqlalchemy.orm import Session
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from CollegamentoDB.collegamentoDB import db
+from WRDati.lettura_dati import (
+    ErroreLetturaDati,
+    leggi_segnalazioni as leggi_segnalazioni_db,
+)
+from WRDati.scrittura_dati import (
+    AggiornamentoStatoSegnalazione,
+    ErroreScritturaDati,
+    NuovaSegnalazione,
+    aggiorna_stato_segnalazione,
+    inserisci_segnalazione,
+)
 
 
 def get_db():
@@ -836,6 +847,46 @@ def invia_feedback(
         "id": new_id,
         "ricevuto_il": ora_ricezione.isoformat()
     }
+
+
+@api.get("/segnalazioni", tags=["Segnalazioni"])
+def api_leggi_segnalazioni(
+    stato: Optional[Literal["aperta", "in_gestione", "chiusa"]] = None,
+    limite: int = Query(50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    try:
+        return leggi_segnalazioni_db(db, stato, limite)
+    except ErroreLetturaDati as exc:
+        raise ApiError(500, "errore_database", str(exc)) from exc
+
+
+@api.post("/segnalazioni", status_code=201, tags=["Segnalazioni"])
+def api_inserisci_segnalazione(
+    body: NuovaSegnalazione,
+    db: Session = Depends(get_db),
+):
+    body = body.model_copy(
+        update={"testo_anonimizzato": anonimizza_testo(body.testo_anonimizzato)}
+    )
+    try:
+        return {"id": inserisci_segnalazione(db, body)}
+    except ErroreScritturaDati as exc:
+        raise ApiError(500, "errore_database", str(exc)) from exc
+
+
+@api.patch("/segnalazioni/{segnalazione_id}", tags=["Segnalazioni"])
+def api_aggiorna_segnalazione(
+    segnalazione_id: int = PathParameter(..., gt=0),
+    body: AggiornamentoStatoSegnalazione = ...,
+    db: Session = Depends(get_db),
+):
+    try:
+        return aggiorna_stato_segnalazione(db, segnalazione_id, body)
+    except LookupError as exc:
+        raise ApiError(404, "non_trovato", str(exc)) from exc
+    except ErroreScritturaDati as exc:
+        raise ApiError(500, "errore_database", str(exc)) from exc
 
 
 @api.post("/donazioni", status_code=201, tags=["Donazioni"])

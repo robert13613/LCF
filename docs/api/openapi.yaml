@@ -22,7 +22,8 @@ info:
     **Esempi**: codici e date sono reali (es. PR03, settimana del 26/10/2026), ma i numeri sono illustrativi.
     Il server di risposte finte (Prism) restituisce questi esempi: non vanno presentati come risultati.
 
-    **Autenticazione**: login e ruoli li definisce Mattia in settimana 2; in questa bozza le richieste non la richiedono.
+    **Autenticazione**: tutte le API richiedono un token Bearer JWT, tranne `POST /api/auth/login`.
+    Il token si ottiene con il login e scade dopo il numero di minuti configurato dal backend.
 
     Versione 0.2.1: aggiornamento dei ruoli e sostituzione del caricamento Excel con i moduli
     di inserimento diretto di giacenze e scarti.
@@ -46,8 +47,51 @@ tags:
     description: Form di inserimento di una donazione
   - name: Giacenze e scarti
     description: Inserimento diretto delle giacenze e degli scarti
+  - name: Autenticazione
+    description: Login e dati dell'utente autenticato
+  - name: Segnalazioni
+    description: Consultazione e gestione delle segnalazioni
+
+security:
+  - BearerAuth: []
 
 paths:
+  /api/auth/login:
+    post:
+      tags: [Autenticazione]
+      operationId: login
+      summary: Autentica un utente e restituisce un token JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CredenzialiLogin'
+      responses:
+        '200':
+          description: Login riuscito
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RispostaLogin'
+        '401':
+          description: Credenziali non valide
+  /api/auth/me:
+    get:
+      tags: [Autenticazione]
+      operationId: leggiUtenteAutenticato
+      summary: Restituisce i dati dell'utente autenticato
+      responses:
+        '200':
+          description: Utente autenticato
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UtenteAutenticato'
+        '401':
+          description: Token mancante, scaduto o non valido
+
   /api/anagrafiche:
     get:
       tags: [Comuni]
@@ -430,6 +474,86 @@ paths:
               schema: { $ref: '#/components/schemas/Errore' }
               example: { errore: { codice: dati_non_validi, messaggio: "Il voto deve essere un numero intero da 1 a 5." } }
 
+  /api/segnalazioni:
+    get:
+      tags: [Segnalazioni]
+      operationId: leggiSegnalazioni
+      summary: Elenca le segnalazioni
+      parameters:
+        - name: stato
+          in: query
+          required: false
+          schema: { type: string, enum: [aperta, in_gestione, chiusa] }
+        - name: limite
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Segnalazioni, dalla più recente
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Segnalazione'
+    post:
+      tags: [Segnalazioni]
+      operationId: creaSegnalazione
+      summary: Registra una segnalazione
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NuovaSegnalazione'
+      responses:
+        '201':
+          description: Segnalazione creata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: { type: integer }
+        '422':
+          description: Payload non valido
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Errore' }
+
+  /api/segnalazioni/{segnalazione_id}:
+    patch:
+      tags: [Segnalazioni]
+      operationId: aggiornaStatoSegnalazione
+      summary: Aggiorna lo stato di una segnalazione
+      parameters:
+        - name: segnalazione_id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AggiornamentoStatoSegnalazione'
+      responses:
+        '200':
+          description: Stato aggiornato
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SegnalazioneAggiornata'
+        '404':
+          $ref: '#/components/responses/NonTrovato'
+        '422':
+          description: Stato non valido
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Errore' }
+
   /api/donazioni:
     post:
       tags: [Donazioni]
@@ -587,6 +711,12 @@ paths:
               example: { errore: { codice: dati_non_validi, messaggio: "L'operatore OP99 non esiste, non è attivo o non ha un ruolo abilitato." } }
 
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
   parameters:
     PuntoObbligatorio:
       name: punto
@@ -1025,6 +1155,80 @@ components:
       properties:
         id: { type: integer }
         ricevuto_il: { type: string, format: date-time }
+
+    CredenzialiLogin:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, format: password }
+
+    RispostaLogin:
+      type: object
+      required: [access_token, token_type, utente]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, enum: [bearer] }
+        utente: { $ref: '#/components/schemas/UtenteAutenticato' }
+
+    UtenteAutenticato:
+      type: object
+      required: [id, email, ruolo, soggetto_id]
+      properties:
+        id: { type: integer }
+        email: { type: string, format: email }
+        ruolo: { type: string }
+        soggetto_id: { type: string, nullable: true }
+
+    NuovaSegnalazione:
+      type: object
+      required: [categoria]
+      description: Indicare almeno un riferimento tra donazione_id, punto_id e turno_id.
+      properties:
+        origine: { type: string, enum: [app, messaggio], default: app }
+        messaggio_id: { type: integer, minimum: 1, nullable: true }
+        autore_ruolo:
+          type: string
+          nullable: true
+          enum: [donatore, partner, ente_pubblico, volontario, operatore, visitatore, altro, beneficiario]
+        categoria: { type: string, minLength: 1, maxLength: 100 }
+        priorita: { type: string, enum: [bassa, media, alta], default: media }
+        testo_anonimizzato: { type: string, nullable: true, maxLength: 2000 }
+        donazione_id: { type: string, nullable: true, pattern: '^DON-[0-9]{5}$' }
+        punto_id: { type: string, nullable: true, pattern: '^PR\d{2}$' }
+        turno_id: { type: integer, minimum: 1, nullable: true }
+
+    Segnalazione:
+      type: object
+      required: [id, origine, creata_il, categoria, priorita, stato]
+      properties:
+        id: { type: integer }
+        origine: { type: string, enum: [app, messaggio] }
+        messaggio_id: { type: integer, nullable: true }
+        autore_ruolo: { type: string, nullable: true }
+        creata_il: { type: string, format: date-time }
+        categoria: { type: string }
+        priorita: { type: string, enum: [bassa, media, alta] }
+        stato: { type: string, enum: [aperta, in_gestione, chiusa] }
+        chiusa_il: { type: string, format: date-time, nullable: true }
+        testo_anonimizzato: { type: string, nullable: true }
+        donazione_id: { type: string, nullable: true }
+        punto_id: { type: string, nullable: true }
+        turno_id: { type: integer, nullable: true }
+
+    AggiornamentoStatoSegnalazione:
+      type: object
+      required: [stato]
+      properties:
+        stato: { type: string, enum: [aperta, in_gestione, chiusa] }
+
+    SegnalazioneAggiornata:
+      type: object
+      required: [id, stato, chiusa_il]
+      properties:
+        id: { type: integer }
+        stato: { type: string, enum: [aperta, in_gestione, chiusa] }
+        chiusa_il: { type: string, format: date-time, nullable: true }
 
     NuovaDonazione:
       type: object
