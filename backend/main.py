@@ -6,10 +6,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from server.server_web import api as server_web_router, ApiError
+from server.area_utenti import api as area_utenti_router
 from login.autenticazione import get_current_user
 from login.login import router as login_router
 
-app = FastAPI(title="Buby Solidale – API", version="0.2.1")
+app = FastAPI(title="Buby Solidale – API", version="0.2.3")
 
 app.add_middleware(
     CORSMiddleware,
@@ -57,6 +58,8 @@ def health():
 
 app.include_router(login_router)
 app.include_router(server_web_router, dependencies=[Depends(get_current_user)])
+# Area volontario, rinforzi e donazioni: ogni endpoint controlla da sé token e ruolo
+app.include_router(area_utenti_router)
 
 if __name__ == "__main__":
     host = os.getenv("HOST", "0.0.0.0")

@@ -1,5 +1,5 @@
 -- =====================================================================
--- Buby Solidale – una query per ogni richiesta del contratto API v0.2.2 (schema v1.0 + v1.1)
+-- Buby Solidale – una query per ogni richiesta del contratto API v0.2.3 (schema v1.0 + v1.1 + migrazioni)
 -- Ogni query restituisce UNA riga con il JSON già nella forma del contratto:
 -- il backend può eseguirla e restituire il risultato così com'è.
 --
@@ -56,6 +56,26 @@ WITH par AS (
    AND pr.target = 'donato_kg' AND pr.categoria_id IS NULL
   ORDER BY pr.generata_il DESC
   LIMIT 1
+), eq AS (
+  -- quota equa: i kg previsti nella rete divisi in proporzione alle persone servite (schede attive)
+  SELECT pt.id AS punto_id, pr.valore_previsto AS kg_previsti, coalesce(b.persone, 0) AS persone
+  FROM solidale.punto_ritiro pt
+  CROSS JOIN par p
+  LEFT JOIN LATERAL (
+    SELECT x.valore_previsto FROM solidale.previsione x
+    WHERE x.punto_id = pt.id AND x.periodo_inizio = p.sett
+      AND x.target = 'donato_kg' AND x.categoria_id IS NULL
+    ORDER BY x.generata_il DESC LIMIT 1) pr ON true
+  LEFT JOIN (
+    SELECT punto_riferimento_id, sum(n_componenti) AS persone
+    FROM solidale.beneficiario WHERE stato_scheda = 'attiva'
+    GROUP BY punto_riferimento_id) b ON b.punto_riferimento_id = pt.id
+), equilibrio AS (
+  SELECT punto_id, kg_previsti, persone,
+         CASE WHEN kg_previsti IS NOT NULL THEN
+           sum(kg_previsti) OVER () * persone
+             / nullif(sum(persone) FILTER (WHERE kg_previsti IS NOT NULL) OVER (), 0) END AS quota
+  FROM eq
 )
 SELECT json_build_object(
   'punto_id', (SELECT punto FROM par),
@@ -73,7 +93,11 @@ SELECT json_build_object(
   'previsione_arrivi', (SELECT json_build_object(
               'kg_previsti', round(valore_previsto, 1),
               'intervallo_basso', round(intervallo_basso, 1), 'intervallo_alto', round(intervallo_alto, 1),
-              'modello', modello, 'versione', versione) FROM prev)
+              'modello', modello, 'versione', versione,
+              'persone_servite', e.persone,
+              'quota_equa_kg', round(e.quota, 1),
+              'copertura', round(e.kg_previsti / nullif(e.quota, 0), 2))
+            FROM prev LEFT JOIN equilibrio e ON e.punto_id = (SELECT punto FROM par))
 ) AS risposta;
 -- Il backend restituisce 404 se il punto non esiste, 400 se settimana non è un lunedì.
 
@@ -85,9 +109,35 @@ WITH par AS (
          coalesce(nullif(:'settimana', '')::date,
                   (SELECT max(data_rilevazione) FROM solidale.giacenza)) AS sett,
          :'ruolo'::text AS ruolo
+), eq AS (
+  -- quota equa: i kg previsti nella rete divisi in proporzione alle persone servite (schede attive)
+  SELECT pt.id AS punto_id, pr.valore_previsto AS kg_previsti, coalesce(b.persone, 0) AS persone
+  FROM solidale.punto_ritiro pt
+  CROSS JOIN par p
+  LEFT JOIN LATERAL (
+    SELECT x.valore_previsto FROM solidale.previsione x
+    WHERE x.punto_id = pt.id AND x.periodo_inizio = p.sett
+      AND x.target = 'donato_kg' AND x.categoria_id IS NULL
+    ORDER BY x.generata_il DESC LIMIT 1) pr ON true
+  LEFT JOIN (
+    SELECT punto_riferimento_id, sum(n_componenti) AS persone
+    FROM solidale.beneficiario WHERE stato_scheda = 'attiva'
+    GROUP BY punto_riferimento_id) b ON b.punto_riferimento_id = pt.id
+), equilibrio AS (
+  SELECT punto_id, kg_previsti, persone,
+         CASE WHEN kg_previsti IS NOT NULL THEN
+           sum(kg_previsti) OVER () * persone
+             / nullif(sum(persone) FILTER (WHERE kg_previsti IS NOT NULL) OVER (), 0) END AS quota
+  FROM eq
 )
 SELECT json_build_object(
   'settimana', (SELECT sett FROM par),
+  'equilibrio_punti', coalesce((
+    SELECT json_agg(json_build_object(
+      'punto_id', punto_id, 'kg_previsti', round(kg_previsti, 1), 'persone_servite', persone,
+      'quota_equa_kg', round(quota, 1), 'copertura', round(kg_previsti / nullif(quota, 0), 2))
+      ORDER BY kg_previsti / nullif(quota, 0) NULLS LAST, punto_id)
+    FROM equilibrio), '[]'::json),
   'trasferimenti', coalesce((
     SELECT json_agg(json_build_object(
       'id', t.id, 'da_punto_id', t.da_punto_id, 'a_punto_id', t.a_punto_id,
@@ -508,3 +558,164 @@ RETURNING json_build_object(
     'operatore', operatore_id
 ) AS risposta;
 COMMIT;
+
+-- =====================================================================
+-- Aggiunte del contratto v0.2.3 (le tre richieste del committente)
+-- Parametri dal token: :'ruolo' e :'soggetto' (soggetto_id dell'account, V.., D.. o OP..).
+-- :'oggi' = data di riferimento (DATA_RIFERIMENTO del .env, altrimenti current_date).
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- 15. GET /api/turni/{turno_id}/rinforzi        (ruoli: admin, operatore)
+-- ---------------------------------------------------------------------
+WITH par AS (SELECT :'turno_id'::bigint AS tid, :'ruolo'::text AS ruolo)
+SELECT json_build_object(
+  'turno', json_build_object('turno_id', t.id, 'punto_id', t.punto_id, 'data', t.data, 'fascia', t.fascia,
+                             'ora_inizio', to_char(t.ora_inizio, 'HH24:MI'), 'ora_fine', to_char(t.ora_fine, 'HH24:MI')),
+  'probabilita_scoperto', round(rt.probabilita, 3),
+  'rinforzi', coalesce((
+    SELECT json_agg(json_build_object(
+             'posizione', r.posizione, 'volontario_id', r.volontario_id,
+             'nome', CASE WHEN p.ruolo IN ('operatore','admin') THEN ar.nome_o_ragione_sociale END,
+             'punteggio', round(r.punteggio, 3), 'motivi', to_json(r.motivi)) ORDER BY r.posizione)
+    FROM solidale.rinforzo_suggerito r
+    LEFT JOIN riservato.anagrafica_riservata ar ON ar.soggetto_id = r.volontario_id
+    WHERE r.turno_id = t.id), '[]'::json)
+) AS risposta
+FROM solidale.turno t
+JOIN par p ON t.id = p.tid
+LEFT JOIN solidale.rischio_turno rt ON rt.turno_id = t.id;
+-- Nessuna riga → 404.
+
+-- ---------------------------------------------------------------------
+-- 16. GET /api/miei-turni?dal=&giorni=          (ruolo: volontario)
+-- ---------------------------------------------------------------------
+WITH par AS (
+  SELECT :'soggetto'::text AS vol,
+         coalesce(nullif(:'dal', '')::date,
+                  date_trunc('week', nullif(:'oggi', '')::date)::date) AS dal,
+         coalesce(nullif(:'giorni', '')::int, 14) AS giorni
+), periodo AS (
+  SELECT vol, dal, dal + giorni - 1 AS al FROM par
+), in_turno AS (
+  SELECT turno_id, count(*) FILTER (WHERE stato <> 'scoperto') AS n
+  FROM solidale.assegnazione GROUP BY turno_id
+), miei AS (
+  SELECT t.*, a.id AS assegnazione_id, a.stato
+  FROM solidale.assegnazione a
+  JOIN solidale.turno t ON t.id = a.turno_id
+  JOIN periodo p ON a.volontario_id = p.vol AND t.data BETWEEN p.dal AND p.al
+), punti_vol AS (
+  SELECT punto_preferito_id AS punto_id FROM solidale.volontario v JOIN periodo p ON v.id = p.vol
+  UNION
+  SELECT DISTINCT t.punto_id FROM solidale.assegnazione a
+  JOIN solidale.turno t ON t.id = a.turno_id JOIN periodo p ON a.volontario_id = p.vol
+), serve AS (
+  SELECT t.*, EXISTS (SELECT 1 FROM solidale.rinforzo_suggerito r
+                      WHERE r.turno_id = t.id AND r.volontario_id = p.vol) AS consigliato
+  FROM solidale.turno t
+  JOIN periodo p ON t.data BETWEEN p.dal AND p.al
+  LEFT JOIN solidale.rischio_turno rt ON rt.turno_id = t.id
+  WHERE t.punto_id IN (SELECT punto_id FROM punti_vol WHERE punto_id IS NOT NULL)
+    AND (coalesce(rt.da_rinforzare, false)
+         OR EXISTS (SELECT 1 FROM solidale.assegnazione a WHERE a.turno_id = t.id AND a.stato = 'scoperto'))
+    AND NOT EXISTS (SELECT 1 FROM miei m WHERE m.data = t.data AND m.fascia = t.fascia)
+)
+SELECT json_build_object(
+  'volontario_id', p.vol,
+  'punto_preferito_id', (SELECT punto_preferito_id FROM solidale.volontario WHERE id = p.vol),
+  'dal', p.dal, 'al', p.al,
+  'miei_turni', coalesce((SELECT json_agg(json_build_object(
+      'turno_id', m.id, 'punto_id', m.punto_id, 'data', m.data, 'fascia', m.fascia,
+      'ora_inizio', to_char(m.ora_inizio, 'HH24:MI'), 'ora_fine', to_char(m.ora_fine, 'HH24:MI'),
+      'assegnazione_id', m.assegnazione_id, 'stato', m.stato, 'in_turno', coalesce(it.n, 0))
+      ORDER BY m.data, m.fascia) FROM miei m LEFT JOIN in_turno it ON it.turno_id = m.id), '[]'::json),
+  'serve_una_mano', coalesce((SELECT json_agg(json_build_object(
+      'turno_id', s.id, 'punto_id', s.punto_id, 'data', s.data, 'fascia', s.fascia,
+      'ora_inizio', to_char(s.ora_inizio, 'HH24:MI'), 'ora_fine', to_char(s.ora_fine, 'HH24:MI'),
+      'in_turno', coalesce(it.n, 0), 'consigliato', s.consigliato)
+      ORDER BY s.consigliato DESC, s.data, s.fascia) FROM serve s LEFT JOIN in_turno it ON it.turno_id = s.id), '[]'::json)
+) AS risposta
+FROM periodo p;
+
+-- ---------------------------------------------------------------------
+-- 17. POST /api/turni/{turno_id}/adesione        (ruolo: volontario)
+--     Prima il backend controlla: turno esistente (404), volontario attivo e turno non passato
+--     rispetto a :'oggi' (422). L'INSERT non scrive nulla se il volontario ha già un turno
+--     nella stessa data e fascia: zero righe → 409 gia_impegnato.
+-- ---------------------------------------------------------------------
+WITH nuova AS (
+  INSERT INTO solidale.assegnazione (turno_id, volontario_id, ore_pianificate, stato)
+  SELECT t.id, :'soggetto', round(extract(epoch FROM (t.ora_fine - t.ora_inizio)) / 3600.0, 1), 'pianificato'
+  FROM solidale.turno t
+  WHERE t.id = :'turno_id'::bigint
+    AND NOT EXISTS (SELECT 1 FROM solidale.assegnazione a2 JOIN solidale.turno t2 ON t2.id = a2.turno_id
+                    WHERE a2.volontario_id = :'soggetto' AND t2.data = t.data AND t2.fascia = t.fascia)
+  RETURNING *
+)
+SELECT json_build_object(
+  'assegnazione', json_build_object('assegnazione_id', n.id, 'volontario_id', n.volontario_id, 'nome', NULL,
+                                    'stato', n.stato, 'sostituto_id', NULL, 'ore_pianificate', n.ore_pianificate),
+  'turno', json_build_object('turno_id', t.id, 'punto_id', t.punto_id, 'data', t.data, 'fascia', t.fascia,
+                             'ora_inizio', to_char(t.ora_inizio, 'HH24:MI'), 'ora_fine', to_char(t.ora_fine, 'HH24:MI'))
+) AS risposta
+FROM nuova n JOIN solidale.turno t ON t.id = n.turno_id;
+
+-- ---------------------------------------------------------------------
+-- 18. POST /api/assegnazioni/{assegnazione_id}/assenza   body: {"motivo": "..."} facoltativo
+--     (ruolo: volontario) Prima il backend controlla: assegnazione esistente (404), del volontario (403),
+--     turno non passato rispetto a :'oggi' e stato pianificato/coperto/parziale (422).
+--     Dal motivo toglie telefoni, email e codici fiscali come per il feedback. In una transazione.
+-- ---------------------------------------------------------------------
+BEGIN;
+WITH agg AS (
+  UPDATE solidale.assegnazione SET stato = 'scoperto', ore_effettive = NULL
+  WHERE id = :'assegnazione_id' AND volontario_id = :'soggetto'
+    AND stato IN ('pianificato', 'coperto', 'parziale')
+  RETURNING *
+), segn AS (
+  INSERT INTO solidale.segnalazione (origine, autore_ruolo, categoria, priorita, testo_anonimizzato, punto_id, turno_id)
+  SELECT 'app', 'volontario', 'turno_scoperto', 'alta', nullif(:'motivo', ''), t.punto_id, t.id
+  FROM agg a JOIN solidale.turno t ON t.id = a.turno_id
+  RETURNING id
+)
+SELECT json_build_object(
+  'assegnazione', json_build_object('assegnazione_id', a.id, 'volontario_id', a.volontario_id, 'nome', NULL,
+                                    'stato', a.stato, 'sostituto_id', NULL, 'ore_pianificate', a.ore_pianificate),
+  'segnalazione_id', (SELECT id FROM segn)
+) AS risposta
+FROM agg a;
+COMMIT;
+
+-- ---------------------------------------------------------------------
+-- 19. GET /api/donazioni?punto=&stato=          (ruoli: admin, operatore; donatore per le proprie)
+-- ---------------------------------------------------------------------
+WITH par AS (
+  SELECT :'ruolo'::text AS ruolo, nullif(:'soggetto', '') AS soggetto,
+         nullif(:'punto', '') AS punto, nullif(:'stato', '') AS stato
+)
+SELECT json_build_object('donazioni', coalesce(json_agg(json_build_object(
+  'id', d.id, 'data', d.data, 'donatore_id', d.donatore_id, 'punto_id', d.punto_id,
+  'canale', d.canale, 'stato_corrente', d.stato_corrente,
+  'kg_totali', (SELECT round(sum(r.kg), 1) FROM solidale.donazione_riga r WHERE r.donazione_id = d.id),
+  'righe', (SELECT json_agg(json_build_object(
+              'categoria_id', r.categoria_id, 'categoria', c.nome, 'prodotto', r.prodotto_originale,
+              'quantita', r.quantita, 'unita', r.unita, 'kg', r.kg, 'kg_stimato', r.kg_stimato) ORDER BY r.id)
+            FROM solidale.donazione_riga r JOIN solidale.categoria_prodotto c ON c.id = r.categoria_id
+            WHERE r.donazione_id = d.id))
+  ORDER BY d.data DESC, d.id DESC), '[]'::json)) AS risposta
+FROM solidale.donazione d
+JOIN par p ON true
+WHERE d.canale = 'app'
+  AND (p.ruolo <> 'donatore' OR d.donatore_id = p.soggetto)
+  AND (p.punto IS NULL OR d.punto_id = p.punto)
+  AND (p.stato IS NULL OR d.stato_corrente = p.stato::solidale.stato_donazione_t);
+
+-- ---------------------------------------------------------------------
+-- 20. PATCH /api/donazioni/{donazione_id}   body: {"stato": "accettata", "nota": "..."}
+--     (ruoli: admin, operatore) Prima il backend controlla: donazione esistente (404) e
+--     passaggio ammesso dallo stato corrente (409). Il trigger su stato_donazione aggiorna stato_corrente.
+--     Poi restituisce la donazione con la stessa forma della query 19 (filtrata per id).
+-- ---------------------------------------------------------------------
+INSERT INTO solidale.stato_donazione (donazione_id, stato, utente_id, nota)
+VALUES (:'donazione_id', :'stato'::solidale.stato_donazione_t, nullif(:'utente_id', '')::bigint, nullif(:'nota', ''));

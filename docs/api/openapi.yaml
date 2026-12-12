@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Buby Solidale – Contratto API
-  version: 0.2.2
+  version: 0.2.3
   description: |
     Contratto tra il team dati (DAI) e il team web (WSA) per l'app "bollettino del lunedì".
 
@@ -25,6 +25,21 @@ info:
     **Autenticazione**: tutte le API richiedono un token Bearer JWT, tranne `POST /api/auth/login`.
     Il token si ottiene con il login e scade dopo il numero di minuti configurato dal backend.
 
+    **Ruoli** (`riservato.utente.ruolo`; `soggetto_id` collega l'account al codice nei dati: V.. per un volontario,
+    D.. per un donatore):
+    - `admin`: coordina e gestisce tutto, come l'operatore più la gestione degli account.
+    - `operatore`: app dell'operatore (Scadenze, Turni, Impatto, Messaggi, gestione donazioni).
+    - `volontario`: area volontario (`/api/miei-turni`, adesione a un turno, segnalazione di un'assenza).
+    - `donatore`: inserimento e consultazione delle proprie donazioni; Impatto in sola lettura.
+      Gli account dei donatori abituali li crea l'admin; il donatore occasionale non ha un account e la
+      donazione la inserisce l'operatore (`donatore_id` null).
+    I valori `coordinatore` e `partner` dell'elenco del database non sono usati dall'app.
+    Ogni operazione indica i ruoli ammessi nella riga **Ruoli** della descrizione; un ruolo non ammesso riceve 403.
+    Il volontario e il donatore agiscono sempre per sé stessi: il codice viene dal token, non dal corpo della richiesta.
+
+    **Data di riferimento**: "oggi" per l'area volontario (turni già passati, default di `dal`) è la data di oggi,
+    oppure `DATA_RIFERIMENTO` del `.env` del backend se è impostata (per la demo, per esempio `2026-07-13`).
+
     Versione 0.2.1: aggiornamento dei ruoli e sostituzione del caricamento Excel con i moduli
     di inserimento diretto di giacenze e scarti.
 
@@ -33,6 +48,18 @@ info:
     soglia alta; previsione degli arrivi con intervallo in `/api/scadenze` (`previsione_arrivi` al posto di
     `previsione_settimana_successiva`); blocchi `volontari`, `salva_scadenze` e `voce_beneficiari`
     in `/api/impatto`; categorie dei messaggi allineate al classificatore.
+
+    Versione 0.2.3 (le tre richieste del committente):
+    - **fabbisogni e squilibri tra punti**: `persone_servite`, `quota_equa_kg` e `copertura` nella previsione
+      degli arrivi di `/api/scadenze` e nel nuovo blocco `equilibrio_punti` di `/api/trasferimenti`;
+    - **volontari che gestiscono i propri turni**: `GET /api/miei-turni`, `POST /api/turni/{turno_id}/adesione`,
+      `POST /api/assegnazioni/{assegnazione_id}/assenza`;
+    - **chi attivare per un turno da rinforzare**: `GET /api/turni/{turno_id}/rinforzi` (il rischio è per turno,
+      non per assegnazione);
+    - **donatori che inseriscono e seguono le donazioni**: `POST /api/donazioni` con il ruolo donatore,
+      `GET /api/donazioni`, `PATCH /api/donazioni/{donazione_id}` per l'operatore;
+    - ruoli per operazione; tolta la percentuale di presenza dai motivi dei sostituti (nessuna etichetta sui volontari).
+    Migrazione: `db/migrazione_contratto_v0_2_3.sql`.
 servers:
   - url: http://localhost:8000
     description: backend in locale
@@ -49,8 +76,10 @@ tags:
     description: Schermata Impatto
   - name: Messaggi
     description: Schermata Messaggi, con la sezione Soddisfazione, e form di feedback
+  - name: Area volontario
+    description: I turni del volontario, l'adesione a un turno e la segnalazione di un'assenza
   - name: Donazioni
-    description: Form di inserimento di una donazione
+    description: Inserimento di una donazione da parte del donatore e gestione da parte dell'operatore
   - name: Giacenze e scarti
     description: Inserimento diretto delle giacenze e degli scarti
   - name: Autenticazione
@@ -88,6 +117,8 @@ paths:
       tags: [Autenticazione]
       operationId: leggiUtenteAutenticato
       summary: Restituisce i dati dell'utente autenticato
+      description: |
+        **Ruoli:** tutti i ruoli.
       responses:
         '200':
           description: Utente autenticato
@@ -103,7 +134,10 @@ paths:
       tags: [Comuni]
       operationId: leggiAnagrafiche
       summary: Punti di ritiro, categorie e settimane disponibili
-      description: Si chiama una volta all'apertura dell'app per riempire filtri e menu.
+      description: |
+        Si chiama una volta all'apertura dell'app per riempire filtri e menu.
+
+        **Ruoli:** tutti i ruoli.
       responses:
         '200':
           description: Dati di riferimento
@@ -131,11 +165,18 @@ paths:
       description: |
         Giacenze del lunedì ordinate per giorni alla scadenza (prima le più urgenti).
         Le righe con 0 kg non compaiono. Include la previsione dei kg in arrivo nella settimana
-        (modello Ridge S, con intervallo 10–90%).
+        (modello Ridge S, con intervallo 10–90%) e il confronto con il fabbisogno del punto.
+
+        **Fabbisogno relativo (quota equa)**: `quota_equa_kg` = kg previsti in tutta la rete × persone servite dal
+        punto ÷ persone servite in tutta la rete (persone = somma di `n_componenti` delle schede `attiva`).
+        `copertura` = `kg_previsti` ÷ `quota_equa_kg`: sotto 1 il punto riceve meno della sua parte, sopra 1 di più.
+        Non è un fabbisogno nutrizionale: mostra gli squilibri tra punti, che Salva-scadenze aiuta a correggere.
 
         Livelli di urgenza (soglie nella tabella `parametro`):
         `scaduta` = scadenza già passata · `alta` = 0–2 giorni · `media` = 3–7 giorni ·
         `bassa` = oltre 7 giorni · `nessuna` = prodotto senza scadenza.
+
+        **Ruoli:** admin, operatore.
       parameters:
         - $ref: '#/components/parameters/PuntoObbligatorio'
         - $ref: '#/components/parameters/Settimana'
@@ -162,6 +203,9 @@ paths:
                   intervallo_alto: 395.0
                   modello: ridge_s
                   versione: '1.0'
+                  persone_servite: 149
+                  quota_equa_kg: 191.6
+                  copertura: 1.62
         '400': { $ref: '#/components/responses/RichiestaNonValida' }
         '404': { $ref: '#/components/responses/NonTrovato' }
 
@@ -175,6 +219,10 @@ paths:
         di destinazione suggerito e il messaggio già scritto per i volontari.
         Il pulsante "Avvisa i volontari" in questa versione copia `messaggio_volontari`: non scrive nulla.
         Se `punto` è indicato, restituisce i trasferimenti in uscita o in entrata per quel punto.
+        `equilibrio_punti` riporta per **tutti** i punti i kg previsti, le persone servite e la copertura
+        (stesso calcolo di `/api/scadenze`), ordinati dalla copertura più bassa: è il quadro degli squilibri.
+
+        **Ruoli:** admin, operatore.
       parameters:
         - $ref: '#/components/parameters/PuntoFacoltativo'
         - $ref: '#/components/parameters/Settimana'
@@ -201,6 +249,10 @@ paths:
                       - { volontario_id: V012, nome: null }
                       - { volontario_id: V027, nome: null }
                     stato: suggerito
+                equilibrio_punti:
+                  - { punto_id: PR04, kg_previsti: 102.7, persone_servite: 166, quota_equa_kg: 162.0, copertura: 0.63 }
+                  - { punto_id: PR01, kg_previsti: 300.3, persone_servite: 247, quota_equa_kg: 241.0, copertura: 1.25 }
+                  - { punto_id: PR07, kg_previsti: 113.8, persone_servite: 69, quota_equa_kg: 67.3, copertura: 1.69 }
         '400': { $ref: '#/components/responses/RichiestaNonValida' }
 
   /api/turni:
@@ -219,6 +271,8 @@ paths:
         Sul backtest (nov 2024 – ott 2026, 723 settimane-punto): `alto` nel 14% dei casi con il 50% dei turni
         con un'assenza, `basso` nel 51% con il 20%; da_rinforzare segnala il 23% dei turni, con un'assenza
         nel 45% dei segnalati contro il 29% medio. Rosso = alto, verde = basso.
+
+        **Ruoli:** admin, operatore.
       parameters:
         - $ref: '#/components/parameters/PuntoFacoltativo'
         - $ref: '#/components/parameters/Settimana'
@@ -260,6 +314,8 @@ paths:
         Volontari suggeriti per sostituire chi rischia di mancare, dal più adatto.
         `punteggio` va da 0 a 1; `motivi` sono frasi brevi da mostrare così come sono.
         Sono esclusi i volontari già assegnati allo stesso turno o a un altro turno nella stessa fascia.
+
+        **Ruoli:** admin, operatore.
       parameters:
         - $ref: '#/components/parameters/AssegnazioneId'
       responses:
@@ -274,8 +330,8 @@ paths:
                 volontario_id: V017
                 turno: { turno_id: 1702, punto_id: PR03, data: '2026-10-28', fascia: pomeriggio, ora_inizio: '14:30', ora_fine: '18:30' }
                 sostituti:
-                  - { posizione: 1, volontario_id: V024, nome: null, punteggio: 0.87, motivi: ["Punto preferito PR03", "9 turni negli ultimi 3 mesi", "Presente nel 96% dei turni"] }
-                  - { posizione: 2, volontario_id: V003, nome: null, punteggio: 0.74, motivi: ["Ha già fatto turni a PR03", "Presente nel 92% dei turni"] }
+                  - { posizione: 1, volontario_id: V024, nome: null, punteggio: 0.87, motivi: ["Punto preferito PR03", "9 turni negli ultimi 3 mesi", "Libero quel giorno"] }
+                  - { posizione: 2, volontario_id: V003, nome: null, punteggio: 0.74, motivi: ["Ha già fatto turni a PR03", "Fascia abituale: pomeriggio"] }
                   - { posizione: 3, volontario_id: V038, nome: null, punteggio: 0.61, motivi: ["Punto preferito PR03"] }
         '404': { $ref: '#/components/responses/NonTrovato' }
 
@@ -288,6 +344,8 @@ paths:
         Usato dal form di gestione dei turni. Imposta `stato = sostituito` e `sostituto_id` sull'assegnazione.
         È una scrittura operativa dell'app (non un risultato del team dati); la risposta non contiene
         probabilità o livelli di rischio riferiti al singolo volontario.
+
+        **Ruoli:** admin, operatore.
       parameters:
         - $ref: '#/components/parameters/AssegnazioneId'
       requestBody:
@@ -319,6 +377,180 @@ paths:
               schema: { $ref: '#/components/schemas/Errore' }
               example: { errore: { codice: sostituto_non_valido, messaggio: "V010 è già assegnato a questo turno." } }
 
+  /api/turni/{turno_id}/rinforzi:
+    get:
+      tags: [Turni]
+      operationId: leggiRinforzi
+      summary: Chi attivare per un turno da rinforzare
+      description: |
+        Volontari da contattare per rinforzare un turno a rischio, dal più adatto (`sostituti.py`,
+        funzione `rinforzi_per_turno`). Sono esclusi i volontari già in turno nella stessa fascia.
+        I `motivi` sono frasi brevi da mostrare così come sono; non contengono percentuali di presenza.
+        Lista vuota se il modello non ha scritto suggerimenti per il turno.
+
+        **Ruoli:** admin, operatore.
+      parameters:
+        - $ref: '#/components/parameters/TurnoId'
+      responses:
+        '200':
+          description: Volontari suggeriti in ordine di punteggio
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rinforzi'
+              example:
+                turno: { turno_id: 1650, punto_id: PR01, data: '2026-07-14', fascia: pomeriggio, ora_inizio: '14:30', ora_fine: '18:30' }
+                probabilita_scoperto: 0.41
+                rinforzi:
+                  - { posizione: 1, volontario_id: V008, nome: null, punteggio: 0.874, motivi: ["Stesso punto (PR01)", "Libero tutto il giorno", "Fascia abituale", "Carico leggero (4h/7gg)"] }
+                  - { posizione: 2, volontario_id: V015, nome: null, punteggio: 0.832, motivi: ["Stesso punto (PR01)", "Libero tutto il giorno", "Fascia abituale"] }
+                  - { posizione: 3, volontario_id: V029, nome: null, punteggio: 0.786, motivi: ["Stesso punto (PR01)", "Libero nella fascia", "Fascia abituale"] }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+
+  /api/miei-turni:
+    get:
+      tags: [Area volontario]
+      operationId: leggiMieiTurni
+      summary: I turni del volontario e i turni dove serve una mano
+      description: |
+        Per il volontario autenticato (`soggetto_id`): i suoi turni dalla data `dal` in poi e, nelle stesse
+        settimane, i turni dove serve una mano nel suo punto preferito e nei punti dove ha già fatto turni.
+        Un turno "serve una mano" se è `da_rinforzare` oppure ha un'assegnazione `scoperto`.
+        `consigliato` è vero se il volontario è tra i suggeriti di Chi attivare per quel turno.
+        Esclusi i turni nella stessa data e fascia di un turno che il volontario ha già.
+        Nessuna probabilità e nessun dato sugli altri volontari: solo quanti sono già in turno.
+
+        **Ruoli:** volontario.
+      parameters:
+        - name: dal
+          in: query
+          required: false
+          description: Prima data (AAAA-MM-GG). Se manca, il lunedì della settimana della data di riferimento.
+          schema: { type: string, format: date, example: '2026-07-13' }
+        - name: giorni
+          in: query
+          required: false
+          description: Quanti giorni mostrare da `dal` (1–28).
+          schema: { type: integer, minimum: 1, maximum: 28, default: 14 }
+      responses:
+        '200':
+          description: Turni del volontario
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MieiTurni'
+              example:
+                volontario_id: V008
+                punto_preferito_id: PR01
+                dal: '2026-07-13'
+                al: '2026-07-26'
+                miei_turni:
+                  - turno_id: 1648
+                    punto_id: PR01
+                    data: '2026-07-13'
+                    fascia: mattina
+                    ora_inizio: '08:30'
+                    ora_fine: '12:30'
+                    assegnazione_id: T03911
+                    stato: pianificato
+                    in_turno: 3
+                serve_una_mano:
+                  - turno_id: 1650
+                    punto_id: PR01
+                    data: '2026-07-14'
+                    fascia: pomeriggio
+                    ora_inizio: '14:30'
+                    ora_fine: '18:30'
+                    in_turno: 3
+                    consigliato: true
+        '403': { $ref: '#/components/responses/NonAutorizzato' }
+
+  /api/turni/{turno_id}/adesione:
+    post:
+      tags: [Area volontario]
+      operationId: aderisciTurno
+      summary: Il volontario si inserisce in un turno ("Ci sono")
+      description: |
+        Crea un'assegnazione per il volontario autenticato con `stato = pianificato` e
+        `ore_pianificate` = durata del turno. Il codice dell'assegnazione è generato dal database
+        (sequenza dell'app, da T50001). Non serve corpo della richiesta. Il turno non deve essere già passato
+        rispetto alla data di riferimento.
+
+        **Ruoli:** volontario.
+      parameters:
+        - $ref: '#/components/parameters/TurnoId'
+      responses:
+        '201':
+          description: Assegnazione creata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Adesione'
+              example:
+                assegnazione: { assegnazione_id: T50001, volontario_id: V008, nome: null, stato: pianificato, sostituto_id: null, ore_pianificate: 4.0 }
+                turno: { turno_id: 1650, punto_id: PR01, data: '2026-07-14', fascia: pomeriggio, ora_inizio: '14:30', ora_fine: '18:30' }
+        '403': { $ref: '#/components/responses/NonAutorizzato' }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409':
+          description: Il volontario è già nel turno o in un altro turno nella stessa data e fascia
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Errore' }
+              example: { errore: { codice: gia_impegnato, messaggio: "Sei già in turno il 14/07 di pomeriggio." } }
+        '422':
+          description: Turno già passato o volontario non attivo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Errore' }
+              example: { errore: { codice: turno_passato, messaggio: "Il turno del 14/07 è già passato." } }
+
+  /api/assegnazioni/{assegnazione_id}/assenza:
+    post:
+      tags: [Area volontario]
+      operationId: segnalaAssenza
+      summary: Il volontario avvisa che non potrà esserci
+      description: |
+        Solo per un'assegnazione del volontario autenticato e per un turno non ancora passato
+        (rispetto alla data di riferimento).
+        Imposta `stato = scoperto` e apre una segnalazione (`origine = app`, `categoria = turno_scoperto`,
+        `priorita = alta`, `autore_ruolo = volontario`, `turno_id` del turno), così l'operatore la vede e
+        può cercare un sostituto con `GET /api/assegnazioni/{assegnazione_id}/sostituti`.
+        Il motivo è facoltativo e non viene mostrato ad altri volontari.
+
+        **Ruoli:** volontario.
+      parameters:
+        - $ref: '#/components/parameters/AssegnazioneId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NuovaAssenza'
+            example: { motivo: "Imprevisto di lavoro" }
+      responses:
+        '200':
+          description: Assenza registrata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssenzaRegistrata'
+              example:
+                assegnazione: { assegnazione_id: T03911, volontario_id: V008, nome: null, stato: scoperto, sostituto_id: null, ore_pianificate: 4.0 }
+                segnalazione_id: 412
+        '403':
+          description: L'assegnazione non è del volontario autenticato
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Errore' }
+              example: { errore: { codice: non_autorizzato, messaggio: "Puoi segnalare un'assenza solo per i tuoi turni." } }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '422':
+          description: Turno già passato o assegnazione già scoperta o sostituita
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Errore' }
+              example: { errore: { codice: assenza_non_valida, messaggio: "Il turno del 13/07 è già passato." } }
+
   /api/impatto:
     get:
       tags: [Impatto]
@@ -330,6 +562,8 @@ paths:
         Tre blocchi raccontano il valore del progetto senza valori in euro:
         `volontari` (il lavoro dei volontari), `salva_scadenze` (l'effetto dello strumento) e
         `voce_beneficiari` (cosa dicono i beneficiari, dai messaggi anonimizzati).
+
+        **Ruoli:** admin, operatore, donatore (sola lettura).
       parameters:
         - name: da
           in: query
@@ -403,6 +637,8 @@ paths:
         Il blocco `soddisfazione` riassume voti e sentiment di recensioni e feedback dall'app
         (stesso filtro di periodo e punto, ignora `categoria`, `fonte` e la paginazione):
         serve alla sezione "Soddisfazione" della schermata.
+
+        **Ruoli:** admin, operatore.
       parameters:
         - name: categoria
           in: query
@@ -487,6 +723,8 @@ paths:
         Il backend salva il messaggio con `fonte = feedback_app` e, prima di salvarlo, toglie dal commento
         telefoni, email e codici fiscali con le stesse regole dell'anonimizzazione (`[TELEFONO]`, `[EMAIL]`, `[CF]`).
         Il lunedì la pipeline toglie anche i nomi di persona e calcola categoria e sentiment.
+
+        **Ruoli:** tutti i ruoli.
       requestBody:
         required: true
         content:
@@ -514,6 +752,8 @@ paths:
       tags: [Segnalazioni]
       operationId: leggiSegnalazioni
       summary: Elenca le segnalazioni
+      description: |
+        **Ruoli:** admin, operatore.
       parameters:
         - name: stato
           in: query
@@ -536,6 +776,8 @@ paths:
       tags: [Segnalazioni]
       operationId: creaSegnalazione
       summary: Registra una segnalazione
+      description: |
+        **Ruoli:** tutti i ruoli.
       requestBody:
         required: true
         content:
@@ -563,6 +805,8 @@ paths:
       tags: [Segnalazioni]
       operationId: aggiornaStatoSegnalazione
       summary: Aggiorna lo stato di una segnalazione
+      description: |
+        **Ruoli:** admin, operatore.
       parameters:
         - name: segnalazione_id
           in: path
@@ -598,6 +842,12 @@ paths:
         Il backend crea la donazione con `canale = app` e `stato_corrente = offerta`, una riga per prodotto
         e la prima riga nello storico degli stati. I kg si calcolano così: se l'unità è `kg` coincidono con la
         quantità; se è `pz` si usa il peso medio della categoria e `kg_stimato` diventa `true`.
+        Con il ruolo `donatore` il `donatore_id` è quello dell'account (`soggetto_id`) e quello
+        eventualmente inviato nel corpo viene ignorato; l'operatore può inserire una donazione per conto di
+        un donatore (o `null` per un donatore occasionale). La donazione resta `offerta` finché l'operatore
+        non la accetta o la rifiuta con `PATCH /api/donazioni/{donazione_id}`.
+
+        **Ruoli:** admin, operatore, donatore.
       requestBody:
         required: true
         content:
@@ -637,6 +887,80 @@ paths:
               schema: { $ref: '#/components/schemas/Errore' }
               example: { errore: { codice: dati_non_validi, messaggio: "La categoria 99 non esiste." } }
 
+    get:
+      tags: [Donazioni]
+      operationId: elencaDonazioni
+      summary: Elenca le donazioni inserite dall'app
+      description: |
+        Donazioni con `canale = app`, dalla più recente. Il donatore vede solo le proprie; l'operatore vede tutte
+        e può filtrare per stato e punto (per esempio `stato=offerta` per le nuove offerte da gestire).
+
+        **Ruoli:** admin, operatore, donatore.
+      parameters:
+        - $ref: '#/components/parameters/PuntoFacoltativo'
+        - name: stato
+          in: query
+          required: false
+          description: Filtra per stato corrente.
+          schema: { $ref: '#/components/schemas/StatoDonazione' }
+      responses:
+        '200':
+          description: Donazioni
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ElencoDonazioni'
+              example:
+                donazioni:
+                  - id: DON-10002
+                    data: '2026-07-16'
+                    donatore_id: D021
+                    punto_id: PR02
+                    canale: app
+                    stato_corrente: offerta
+                    kg_totali: 1296.0
+                    righe:
+                      - { categoria_id: 13, categoria: Bevande, prodotto: "Acqua 6×1,5 l (confezioni danneggiate)", quantita: 144, unita: pz, kg: 1296.0, kg_stimato: true }
+        '403': { $ref: '#/components/responses/NonAutorizzato' }
+
+  /api/donazioni/{donazione_id}:
+    patch:
+      tags: [Donazioni]
+      operationId: aggiornaStatoDonazione
+      summary: Accetta, rifiuta o aggiorna lo stato di una donazione
+      description: |
+        Aggiunge una riga allo storico degli stati (`stato_donazione`, con l'utente e la nota) e aggiorna
+        `stato_corrente`. Passaggi ammessi: offerta → accettata | rifiutata · accettata → ritiro_programmato |
+        ricevuta | annullata · ritiro_programmato → ricevuta | annullata.
+
+        **Ruoli:** admin, operatore.
+      parameters:
+        - name: donazione_id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^DON-\d{5}$', example: DON-10002 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AggiornamentoStatoDonazione'
+            example: { stato: accettata, nota: "Ritiro con il furgone giovedì mattina" }
+      responses:
+        '200':
+          description: Donazione aggiornata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Donazione'
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409':
+          description: Passaggio di stato non ammesso
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Errore' }
+              example: { errore: { codice: passaggio_non_ammesso, messaggio: "DON-10002 è già ricevuta." } }
+
   /api/giacenze:
     post:
       tags: [Giacenze e scarti]
@@ -648,6 +972,8 @@ paths:
         Se `unita` è `pz`, i kg vengono calcolati con `peso_medio_pz_kg` e `kg_stimato` è true;
         il flag è restituito nella risposta, poiché non è una colonna di `solidale.giacenza`.
         Quantità e kg sono arrotondati a due decimali, in coerenza con le colonne numeric(10,2).
+
+        **Ruoli:** admin, operatore.
       requestBody:
         required: true
         content:
@@ -700,6 +1026,8 @@ paths:
         `kg_stimato` è true; il flag è restituito nella risposta poiché `solidale.scarto` non
         ha una colonna dedicata. Quantità e kg sono arrotondati a due decimali, in coerenza con
         le colonne numeric(10,2).
+
+        **Ruoli:** admin, operatore.
       requestBody:
         required: true
         content:
@@ -777,8 +1105,20 @@ components:
       required: true
       description: Codice dell'assegnazione (id_turno del file del committente).
       schema: { type: string, pattern: '^T\d{5}$', example: T04425 }
+    TurnoId:
+      name: turno_id
+      in: path
+      required: true
+      description: Identificativo del turno (turno.id).
+      schema: { type: integer, minimum: 1, example: 1650 }
 
   responses:
+    NonAutorizzato:
+      description: Il ruolo dell'utente non è ammesso per questa operazione
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Errore' }
+          example: { errore: { codice: ruolo_non_ammesso, messaggio: "Questa funzione è riservata ai volontari." } }
     RichiestaNonValida:
       description: Parametro mancante o nel formato sbagliato
       content:
@@ -901,12 +1241,29 @@ components:
             intervallo_alto: { type: number, nullable: true, description: "Quantile 90%: 1 settimana su 10 arriva più di così" }
             modello: { type: string, example: ridge_s }
             versione: { type: string, example: '1.0' }
+            persone_servite: { type: integer, nullable: true, description: "(beneficiario) somma di n_componenti delle schede attive del punto" }
+            quota_equa_kg: { type: number, nullable: true, description: "Parte dei kg previsti nella rete che spetterebbe al punto in proporzione alle persone servite" }
+            copertura: { type: number, nullable: true, description: "kg_previsti ÷ quota_equa_kg; sotto 1 = il punto riceve meno della sua parte" }
+
+    EquilibrioPunto:
+      type: object
+      required: [punto_id, kg_previsti, persone_servite, quota_equa_kg, copertura]
+      properties:
+        punto_id: { $ref: '#/components/schemas/PuntoId' }
+        kg_previsti: { type: number, nullable: true, description: "(previsione, target donato_kg) null se manca la previsione" }
+        persone_servite: { type: integer }
+        quota_equa_kg: { type: number, nullable: true }
+        copertura: { type: number, nullable: true, description: "Sotto 1 il punto riceve meno della sua parte, sopra 1 di più" }
 
     Trasferimenti:
       type: object
-      required: [settimana, trasferimenti]
+      required: [settimana, trasferimenti, equilibrio_punti]
       properties:
         settimana: { type: string, format: date }
+        equilibrio_punti:
+          type: array
+          description: Tutti i punti, dalla copertura più bassa (sempre completo, anche con il filtro `punto`)
+          items: { $ref: '#/components/schemas/EquilibrioPunto' }
         trasferimenti:
           type: array
           description: (trasferimento_suggerito, aggiunta in v1.0)
@@ -1018,6 +1375,76 @@ components:
       required: [sostituto_id]
       properties:
         sostituto_id: { $ref: '#/components/schemas/VolontarioId' }
+
+    Rinforzi:
+      type: object
+      required: [turno, probabilita_scoperto, rinforzi]
+      properties:
+        turno: { $ref: '#/components/schemas/TurnoBreve' }
+        probabilita_scoperto: { type: number, nullable: true, minimum: 0, maximum: 1, description: "(rischio_turno)" }
+        rinforzi:
+          type: array
+          description: (rinforzo_suggerito, aggiunta in v0.2.3) al massimo 5, ordinati per posizione
+          items:
+            type: object
+            required: [posizione, volontario_id, nome, punteggio, motivi]
+            properties:
+              posizione: { type: integer, minimum: 1 }
+              volontario_id: { $ref: '#/components/schemas/VolontarioId' }
+              nome: { type: string, nullable: true }
+              punteggio: { type: number, minimum: 0, maximum: 1 }
+              motivi: { type: array, items: { type: string } }
+
+    MieiTurni:
+      type: object
+      required: [volontario_id, punto_preferito_id, dal, al, miei_turni, serve_una_mano]
+      properties:
+        volontario_id: { $ref: '#/components/schemas/VolontarioId' }
+        punto_preferito_id: { type: string, nullable: true, pattern: '^PR\d{2}$' }
+        dal: { type: string, format: date }
+        al: { type: string, format: date }
+        miei_turni:
+          type: array
+          description: (assegnazione del volontario + turno) in ordine di data e fascia
+          items:
+            allOf:
+              - $ref: '#/components/schemas/TurnoBreve'
+              - type: object
+                required: [assegnazione_id, stato, in_turno]
+                properties:
+                  assegnazione_id: { type: string, example: T03911 }
+                  stato: { type: string, enum: [pianificato, coperto, parziale, scoperto, sostituito] }
+                  in_turno: { type: integer, description: "Volontari assegnati al turno, lui compreso, esclusi gli scoperti" }
+        serve_una_mano:
+          type: array
+          description: Turni da_rinforzare o con un'assegnazione scoperta, nei punti del volontario
+          items:
+            allOf:
+              - $ref: '#/components/schemas/TurnoBreve'
+              - type: object
+                required: [in_turno, consigliato]
+                properties:
+                  in_turno: { type: integer }
+                  consigliato: { type: boolean, description: "true se il volontario è tra i suggeriti di Chi attivare (rinforzo_suggerito)" }
+
+    Adesione:
+      type: object
+      required: [assegnazione, turno]
+      properties:
+        assegnazione: { $ref: '#/components/schemas/Assegnazione' }
+        turno: { $ref: '#/components/schemas/TurnoBreve' }
+
+    NuovaAssenza:
+      type: object
+      properties:
+        motivo: { type: string, nullable: true, maxLength: 300, description: "Facoltativo; salvato nella segnalazione, non mostrato ad altri volontari" }
+
+    AssenzaRegistrata:
+      type: object
+      required: [assegnazione, segnalazione_id]
+      properties:
+        assegnazione: { $ref: '#/components/schemas/Assegnazione' }
+        segnalazione_id: { type: integer }
 
     Impatto:
       type: object
@@ -1262,8 +1689,8 @@ components:
       properties:
         id: { type: integer }
         email: { type: string, format: email }
-        ruolo: { type: string }
-        soggetto_id: { type: string, nullable: true }
+        ruolo: { type: string, enum: [admin, operatore, volontario, donatore] }
+        soggetto_id: { type: string, nullable: true, description: "Codice V.., D.. o OP.. collegato all'account" }
 
     NuovaSegnalazione:
       type: object
@@ -1359,3 +1786,22 @@ components:
               unita: { type: string, enum: [kg, pz] }
               kg: { type: number }
               kg_stimato: { type: boolean }
+
+    StatoDonazione:
+      type: string
+      enum: [offerta, accettata, rifiutata, ritiro_programmato, ricevuta, annullata]
+
+    ElencoDonazioni:
+      type: object
+      required: [donazioni]
+      properties:
+        donazioni:
+          type: array
+          items: { $ref: '#/components/schemas/Donazione' }
+
+    AggiornamentoStatoDonazione:
+      type: object
+      required: [stato]
+      properties:
+        stato: { type: string, enum: [accettata, rifiutata, ritiro_programmato, ricevuta, annullata] }
+        nota: { type: string, nullable: true, maxLength: 500, description: "Salvata nello storico degli stati" }

@@ -427,21 +427,32 @@ def leggi_turni(
             })
 
     lista_turni = list(turni_map.values())
+
+    # Termometro del punto (contratto v0.2.2): probabilità MEDIA dei turni della settimana,
+    # soglie lette dalla tabella parametro (0,25 e 0,35 scelte sul backtest; valori di riserva uguali).
+    soglie = dict(db.execute(text("""
+        SELECT chiave, valore FROM solidale.parametro
+        WHERE chiave IN ('soglia_rischio_medio', 'soglia_rischio_alto');
+    """)).all())
+    soglia_media = float(soglie.get("soglia_rischio_medio", 0.25))
+    soglia_alta = float(soglie.get("soglia_rischio_alto", 0.35))
+
     riepilogo_punti = []
     for punto_id in sorted({turno["punto_id"] for turno in lista_turni}):
         probabilita = probabilita_per_punto.get(punto_id, [])
-        probabilita_massima = max(probabilita) if probabilita else None
-        if probabilita_massima is None:
+        media = round(sum(probabilita) / len(probabilita), 3) if probabilita else None
+        if media is None:
             termometro = None
-        elif probabilita_massima >= 0.30:
+        elif media >= soglia_alta:
             termometro = "alto"
-        elif probabilita_massima >= 0.15:
+        elif media >= soglia_media:
             termometro = "medio"
         else:
             termometro = "basso"
         riepilogo_punti.append({
             "punto_id": punto_id,
-            "termometro": termometro
+            "termometro": termometro,
+            "probabilita_media": media
         })
 
     return {
@@ -889,116 +900,7 @@ def api_aggiorna_segnalazione(
         raise ApiError(500, "errore_database", str(exc)) from exc
 
 
-@api.post("/donazioni", status_code=201, tags=["Donazioni"])
-def crea_donazione(
-    body: NuovaDonazione,
-    db: Session = Depends(get_db)
-):
-    punto_ok = db.execute(
-        text("SELECT 1 FROM solidale.punto_ritiro WHERE id = :p;"),
-        {"p": body.punto_id}
-    ).scalar()
-    if not punto_ok:
-        raise ApiError(422, "dati_non_validi", f"Il punto {body.punto_id} non esiste.")
-
-    don_ok = db.execute(
-        text("SELECT 1 FROM solidale.donatore WHERE id = :d;"),
-        {"d": body.donatore_id}
-    ).scalar()
-    if not don_ok:
-        raise ApiError(422, "dati_non_validi", f"Il donatore {body.donatore_id} non esiste.")
-
-    categorie_db = {
-        row["id"]: row
-        for row in db.execute(text("""
-            SELECT id, nome, peso_medio_kg FROM solidale.categoria_prodotto;
-        """)).mappings().all()
-    }
-
-    righe_calcolate = []
-    kg_totali = 0.0
-
-    for r in body.righe:
-        cat = categorie_db.get(r.categoria_id)
-        if not cat:
-            raise ApiError(422, "dati_non_validi", f"La categoria {r.categoria_id} non esiste.")
-
-        if r.unita == "kg":
-            kg_riga = round(float(r.quantita), 1)
-            kg_stimato = False
-        else:
-            peso_medio = float(cat["peso_medio_kg"] or 0.5)
-            kg_riga = round(float(r.quantita) * peso_medio, 1)
-            kg_stimato = True
-
-        kg_totali += kg_riga
-        righe_calcolate.append({
-            "categoria_id": r.categoria_id,
-            "categoria": cat["nome"],
-            "prodotto": r.prodotto,
-            "quantita": r.quantita,
-            "unita": r.unita,
-            "kg": kg_riga,
-            "kg_stimato": kg_stimato
-        })
-
-    ultimo_num = db.execute(text("""
-        SELECT COALESCE(MAX(CAST(SUBSTRING(id FROM 5) AS INTEGER)), 10000)
-        FROM solidale.donazione
-        WHERE id ~ '^DON-\\d+$';
-    """)).scalar()
-    donazione_id = f"DON-{ultimo_num + 1}"
-
-    db.execute(text("""
-        INSERT INTO solidale.donazione (
-            id, data, donatore_id, punto_id, canale, stato_corrente, nota
-        )
-        VALUES (
-            :id, :data, :donatore, :punto, 'app', 'offerta', :nota
-        );
-    """), {
-        "id": donazione_id,
-        "data": body.data,
-        "donatore": body.donatore_id,
-        "punto": body.punto_id,
-        "nota": body.nota
-    })
-
-    for rc in righe_calcolate:
-        db.execute(text("""
-            INSERT INTO solidale.riga_donazione (
-                donazione_id, categoria_id, prodotto, quantita, unita, kg, kg_stimato
-            )
-            VALUES (
-                :did, :cid, :prod, :qta, :unita, :kg, :stim
-            );
-        """), {
-            "did": donazione_id,
-            "cid": rc["categoria_id"],
-            "prod": rc["prodotto"],
-            "qta": rc["quantita"],
-            "unita": rc["unita"],
-            "kg": rc["kg"],
-            "stim": rc["kg_stimato"]
-        })
-
-    db.execute(text("""
-        INSERT INTO solidale.storico_stato_donazione (donazione_id, stato, cambiato_il)
-        VALUES (:did, 'offerta', NOW());
-    """), {"did": donazione_id})
-
-    db.commit()
-
-    return {
-        "id": donazione_id,
-        "data": body.data.isoformat(),
-        "donatore_id": body.donatore_id,
-        "punto_id": body.punto_id,
-        "canale": "app",
-        "stato_corrente": "offerta",
-        "kg_totali": round(kg_totali, 1),
-        "righe": righe_calcolate
-    }
+# POST /api/donazioni è in server/area_utenti.py (contratto v0.2.3), con GET e PATCH e il ruolo donatore.
 
 
 def calcola_kg(db: Session, categoria_id: int, quantita: Decimal, unita: str) -> Decimal:
