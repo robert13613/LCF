@@ -1,0 +1,71 @@
+.turni-container {
+  padding: 20px;
+}
+
+.lista-turni {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  margin-top: 20px;
+}
+
+.card-turno {
+  background-color: white;
+  border: 1px solid #e0e0e0;
+  border-radius: 8px;
+  padding: 20px;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+}
+
+.header-turno {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #eee;
+  padding-bottom: 10px;
+  margin-bottom: 15px;
+}
+
+.punto-ritiro {
+  margin-left: 15px;
+  color: #555;
+  font-weight: 500;
+}
+
+.termometro {
+  padding: 5px 12px;
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.termometro-alto {
+  background-color: #e8f5e9;
+  color: #2e7d32;
+}
+
+.termometro-medio {
+  background-color: #fff3e0;
+  color: #ef6c00;
+}
+
+.termometro-basso {
+  background-color: #ffebee;
+  color: #c62828;
+}
+
+.dettagli-turno {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.badge-rinforzo {
+  background-color: #fff3cd;
+  color: #856404;
+  border: 1px solid #ffeeba;
+  padding: 5px 10px;
+  border-radius: 5px;
+  font-size: 14px;
+  font-weight: bold;
+}
