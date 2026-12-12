@@ -1,5 +1,5 @@
 -- =====================================================================
--- Buby Solidale – una query per ogni richiesta del contratto API v0.2 (schema v1.0 + v1.1)
+-- Buby Solidale – una query per ogni richiesta del contratto API v0.2.2 (schema v1.0 + v1.1)
 -- Ogni query restituisce UNA riga con il JSON già nella forma del contratto:
 -- il backend può eseguirla e restituire il risultato così com'è.
 --
@@ -49,12 +49,13 @@ WITH par AS (
   JOIN par p ON g.punto_id = p.punto AND g.data_rilevazione = p.sett
   WHERE g.kg > 0
 ), prev AS (
-  SELECT count(*) AS n,
-         max(valore_previsto) FILTER (WHERE target = 'donato_kg')      AS donato_kg,
-         max(valore_previsto) FILTER (WHERE target = 'distribuito_kg') AS distribuito_kg,
-         max(modello) AS modello
+  -- previsione degli arrivi (Ridge S) per la settimana che inizia il lunedì richiesto; la più recente
+  SELECT pr.valore_previsto, pr.intervallo_basso, pr.intervallo_alto, pr.modello, pr.versione
   FROM solidale.previsione pr JOIN par p
-    ON pr.punto_id = p.punto AND pr.periodo_inizio = p.sett + 7 AND pr.categoria_id IS NULL
+    ON pr.punto_id = p.punto AND pr.periodo_inizio = p.sett
+   AND pr.target = 'donato_kg' AND pr.categoria_id IS NULL
+  ORDER BY pr.generata_il DESC
+  LIMIT 1
 )
 SELECT json_build_object(
   'punto_id', (SELECT punto FROM par),
@@ -69,8 +70,10 @@ SELECT json_build_object(
               'kg_urgenza_alta', round(coalesce(sum(kg) FILTER (WHERE urgenza = 'alta'), 0), 1),
               'kg_scaduti',      round(coalesce(sum(kg) FILTER (WHERE urgenza = 'scaduta'), 0), 1))
             FROM righe),
-  'previsione_settimana_successiva', (SELECT CASE WHEN n = 0 THEN NULL ELSE json_build_object(
-              'donato_kg', donato_kg, 'distribuito_kg', distribuito_kg, 'modello', modello) END FROM prev)
+  'previsione_arrivi', (SELECT json_build_object(
+              'kg_previsti', round(valore_previsto, 1),
+              'intervallo_basso', round(intervallo_basso, 1), 'intervallo_alto', round(intervallo_alto, 1),
+              'modello', modello, 'versione', versione) FROM prev)
 ) AS risposta;
 -- Il backend restituisce 404 se il punto non esiste, 400 se settimana non è un lunedì.
 
@@ -112,7 +115,9 @@ WITH par AS (
   SELECT nullif(:'punto', '') AS punto,
          coalesce(nullif(:'settimana', '')::date,
                   (SELECT max(data_rilevazione) FROM solidale.giacenza)) AS sett,
-         :'ruolo'::text AS ruolo
+         :'ruolo'::text AS ruolo,
+         (SELECT valore FROM solidale.parametro WHERE chiave = 'soglia_rischio_medio') AS soglia_medio,
+         (SELECT valore FROM solidale.parametro WHERE chiave = 'soglia_rischio_alto')  AS soglia_alto
 ), turni_base AS (
   SELECT t.id, t.punto_id, t.data, t.fascia,
          to_char(t.ora_inizio, 'HH24:MI') AS ora_inizio,
@@ -142,7 +147,8 @@ WITH par AS (
   GROUP BY t.id, t.punto_id, t.data, t.fascia, t.ora_inizio, t.ora_fine,
            rt.da_rinforzare, rt.probabilita
 ), per_punto AS (
-  SELECT punto_id, max(probabilita) AS probabilita_massima
+  -- termometro sulla probabilità MEDIA dei turni del punto (v0.2.2)
+  SELECT punto_id, avg(probabilita) AS probabilita_media
   FROM per_turno
   GROUP BY punto_id
 )
@@ -154,11 +160,12 @@ SELECT json_build_object(
       'punti', coalesce((SELECT json_agg(json_build_object(
         'punto_id', punto_id,
         'termometro', CASE
-          WHEN probabilita_massima IS NULL THEN NULL
-          WHEN probabilita_massima >= 0.30 THEN 'alto'
-          WHEN probabilita_massima >= 0.15 THEN 'medio'
+          WHEN probabilita_media IS NULL THEN NULL
+          WHEN probabilita_media >= (SELECT soglia_alto FROM par)  THEN 'alto'
+          WHEN probabilita_media >= (SELECT soglia_medio FROM par) THEN 'medio'
           ELSE 'basso'
-        END) ORDER BY punto_id) FROM per_punto), '[]'::json)),
+        END,
+        'probabilita_media', round(probabilita_media, 3)) ORDER BY punto_id) FROM per_punto), '[]'::json)),
   'turni', coalesce((SELECT json_agg(json_build_object(
       'turno_id', turno_id, 'punto_id', punto_id, 'data', data, 'fascia', fascia,
       'ora_inizio', ora_inizio, 'ora_fine', ora_fine,
@@ -237,6 +244,30 @@ WITH par AS (
   SELECT count(*) AS nuclei, coalesce(sum(n_componenti), 0) AS persone, coalesce(sum(n_minori), 0) AS minori
   FROM solidale.beneficiario b, par p
   WHERE b.stato_scheda = 'attiva' AND (p.punto IS NULL OR b.punto_riferimento_id = p.punto)
+), vol AS (
+  -- il lavoro dei volontari nel periodo
+  SELECT count(DISTINCT CASE WHEN a.stato = 'sostituito' THEN a.sostituto_id ELSE a.volontario_id END)
+           FILTER (WHERE a.stato IN ('coperto', 'sostituito')) AS volontari_attivi,
+         count(*) FILTER (WHERE a.stato IN ('coperto', 'sostituito')) AS turni_coperti,
+         coalesce(sum(a.ore_effettive), 0) AS ore,
+         count(*) FILTER (WHERE a.stato = 'sostituito') AS sostituzioni
+  FROM solidale.assegnazione a JOIN solidale.turno t ON t.id = a.turno_id, par p
+  WHERE t.data >= p.da AND t.data < (p.a + interval '1 month')
+    AND (p.punto IS NULL OR t.punto_id = p.punto)
+), salva AS (
+  -- effetto del Salva-scadenze: il punto filtra il punto di partenza
+  SELECT count(*) AS suggeriti,
+         count(*) FILTER (WHERE ts.stato = 'fatto') AS fatti,
+         coalesce(sum(ts.kg) FILTER (WHERE ts.stato = 'fatto'), 0) AS kg_fatti
+  FROM solidale.trasferimento_suggerito ts, par p
+  WHERE ts.settimana >= p.da AND ts.settimana < (p.a + interval '1 month')
+    AND (p.punto IS NULL OR ts.da_punto_id = p.punto)
+), voce AS (
+  SELECT m.*, to_char(m.ricevuto_il, 'YYYY-MM') AS mese
+  FROM solidale.messaggio m, par p
+  WHERE m.fonte IN ('recensione', 'feedback_app') AND m.autore_ruolo = 'beneficiario'
+    AND m.ricevuto_il >= p.da AND m.ricevuto_il < (p.a + interval '1 month')
+    AND (p.punto IS NULL OR m.punto_id = p.punto)
 )
 SELECT json_build_object(
   'periodo', (SELECT json_build_object('da', to_char(da, 'YYYY-MM'), 'a', to_char(a, 'YYYY-MM')) FROM par),
@@ -258,12 +289,31 @@ SELECT json_build_object(
       'kg_scartati', round(kg_scartati, 1), 'pasti_equivalenti', pasti::int,
       'ore_volontariato', round(ore, 1),
       'tasso_scopertura_turni', round(scoperte::numeric / nullif(assegnazioni, 0), 3)) ORDER BY mese) FROM serie),
+  'volontari', (SELECT json_build_object(
+      'volontari_attivi', volontari_attivi, 'turni_coperti', turni_coperti,
+      'ore_volontariato', round(ore, 1), 'sostituzioni', sostituzioni) FROM vol),
+  'salva_scadenze', (SELECT json_build_object(
+      'trasferimenti_suggeriti', suggeriti, 'trasferimenti_fatti', fatti, 'kg_trasferiti', round(kg_fatti, 1),
+      'riduzione_spreco_stimata', (SELECT valore FROM solidale.parametro WHERE chiave = 'riduzione_spreco_stimata'))
+    FROM salva),
+  'voce_beneficiari', json_build_object(
+      'n_messaggi', (SELECT count(*) FROM voce),
+      'voto_medio', (SELECT round(avg(voto), 1) FROM voce),
+      'sentiment', (SELECT json_build_object(
+          'negativo', count(*) FILTER (WHERE sentiment = 'negativo'),
+          'neutro',   count(*) FILTER (WHERE sentiment = 'neutro'),
+          'positivo', count(*) FILTER (WHERE sentiment = 'positivo')) FROM voce),
+      'citazioni', coalesce((SELECT json_agg(json_build_object(
+          'mese', mese, 'punto_id', punto_id, 'voto', voto, 'testo_anonimizzato', testo_anonimizzato))
+        FROM (SELECT * FROM voce WHERE sentiment = 'positivo'
+              ORDER BY sentiment_punteggio DESC NULLS LAST, ricevuto_il DESC LIMIT 3) c), '[]'::json)),
   'ipotesi', json_build_object(
       'kg_per_pasto', (SELECT kg_per_pasto FROM par),
       'note', json_build_array(
         'Le distribuzioni sono stimate con il bilancio di magazzino (giacenza iniziale + donato − scartato − giacenza finale).',
         'Gli scarti sono una stima minima: alcuni punti li registrano meno degli altri.',
-        'I pezzi sono convertiti in kg con un peso medio per categoria.'))
+        'I pezzi sono convertiti in kg con un peso medio per categoria.',
+        'riduzione_spreco_stimata viene dalla simulazione lug–ott 2026 del Salva-scadenze (ipotesi ottimistica), non da una misura.'))
 ) AS risposta;
 
 -- ---------------------------------------------------------------------
