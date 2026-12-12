@@ -9,7 +9,7 @@ from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-from features import (
+from modelli.features import (
     CATEGORICHE_TURNI,
     VARIABILI_ARRIVI,
     VARIABILI_TURNI,
@@ -90,7 +90,7 @@ def addestra_tutto(cartella_dati: str | Path = DEFAULT_DATI, cartella_output: st
         "variabili": VARIABILI_TURNI,
         "best_C": ricerca.best_params_["m__C"],
         "soglia_medio": 0.25,
-        "soglia_alto": 0.40,
+        "soglia_alto": 0.35,   # regola del termometro decisa sul backtest (W4-08), uguale alla tabella parametro
         "prob_media_storica": float(np.mean(prob_train)),
     }
     path_turni = cartella_output / "modello_turni.joblib"

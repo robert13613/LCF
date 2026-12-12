@@ -1,5 +1,0 @@
-numpy
-pandas
-scikit-learn
-joblib
-holidays<0.100

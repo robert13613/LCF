@@ -20,6 +20,6 @@ pandas
 numpy
 scikit-learn
 joblib
-holidays
+holidays<0.100
 PyJWT
 bcrypt
