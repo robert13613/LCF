@@ -14,7 +14,8 @@ app = FastAPI(title="Buby Solidale – API", version="0.2.3")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["http://localhost:5173"],
+    allow_origin_regex=r"https://.*\.azurecontainerapps\.io",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
