@@ -1,0 +1,276 @@
+.scadenze-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  background-color: #FBF9F2;
+  color: #000000;
+  font-family: 'Poppins', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  padding: 1.5rem;
+  min-height: 100vh;
+}
+
+.fallback-banner {
+  background-color: #fff3cd;
+  border: 1px solid #ffeeba;
+  color: #856404;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.scadenze-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  background: #ffffff;
+  padding: 1rem;
+  border-radius: 8px;
+  border: 1px solid #dddddd;
+}
+
+.toolbar-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #555555;
+  margin-bottom: 0.25rem;
+  display: block;
+}
+
+.toolbar-select,
+.toolbar-input {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #cccccc;
+  border-radius: 6px;
+  font-size: 0.95rem;
+  font-family: inherit;
+  min-width: 150px;
+}
+
+.scadenze-section {
+  background: #ffffff;
+  border-radius: 8px;
+  border: 1px solid #dddddd;
+  overflow: hidden;
+}
+
+.section-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #2e7d32;
+  margin: 0;
+  padding: 1rem 1rem 0.75rem 1rem;
+  border-bottom: 1px solid #eeeeee;
+}
+
+.arrivi-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.arrivi-card {
+  flex: 1;
+  min-width: 140px;
+  background: #FBF9F2;
+  border: 1px solid #dddddd;
+  border-radius: 8px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.arrivi-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #666666;
+  text-transform: uppercase;
+}
+
+.arrivi-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #000000;
+}
+
+.arrivi-range {
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: #666666;
+  margin-top: 0.1rem;
+}
+
+.copertura-badge {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.copertura-ratio {
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: #666666;
+  margin-left: 0.5rem;
+}
+
+.fefo-table {
+  padding: 1rem;
+  overflow-x: auto;
+}
+
+.fefo-table-inner {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.fefo-table-inner th {
+  text-align: left;
+  padding: 0.75rem;
+  border-bottom: 2px solid #dddddd;
+  font-weight: 600;
+  color: #333333;
+}
+
+.fefo-table-inner td {
+  padding: 0.75rem;
+  border-bottom: 1px solid #eeeeee;
+}
+
+.urgency-badge {
+  font-weight: 600;
+  font-size: 0.85rem;
+  border: 1px solid currentColor;
+  padding: 0.15rem 0.5rem;
+  border-radius: 4px;
+}
+
+.fefo-totali {
+  padding: 0.75rem 1rem 1rem 1rem;
+  font-size: 0.9rem;
+  color: #333333;
+  border-top: 1px solid #eeeeee;
+  background: #FBF9F2;
+}
+
+.empty-row {
+  text-align: center;
+  color: #888888;
+  padding: 1rem;
+}
+
+.equilibrio-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.equilibrio-card {
+  flex: 1;
+  min-width: 160px;
+  background: #FBF9F2;
+  border: 1px solid #dddddd;
+  border-radius: 8px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.equilibrio-punto {
+  font-weight: 700;
+  color: #2e7d32;
+  font-size: 1rem;
+}
+
+.equilibrio-val {
+  font-size: 0.9rem;
+  color: #333333;
+}
+
+.equilibrio-copertura {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #666666;
+}
+
+.trasferimenti-list {
+  padding: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.trasferimento-card {
+  flex: 1;
+  min-width: 200px;
+  background: #ffffff;
+  border: 1px solid #dddddd;
+  border-radius: 8px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.trasferimento-route {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #000000;
+}
+
+.da { color: #2e7d32; }
+.a { color: #c62828; }
+.freccia { color: #999999; font-size: 0.8rem; }
+
+.trasferimento-dettaglio {
+  font-size: 0.85rem;
+  color: #333333;
+}
+
+.trasferimento-motivo {
+  font-size: 0.8rem;
+  color: #666666;
+  font-style: italic;
+}
+
+.btn-conferma {
+  margin-top: 0.5rem;
+  background-color: #2e7d32;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 0.5rem 1rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+.btn-conferma:hover {
+  background-color: #1b5e20;
+}
+
+@media (max-width: 640px) {
+  .scadenze-page {
+    padding: 1rem;
+  }
+
+  .scadenze-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .toolbar-select,
+  .toolbar-input {
+    min-width: auto;
+    width: 100%;
+  }
+}

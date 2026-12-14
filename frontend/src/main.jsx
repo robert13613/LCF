@@ -1,33 +1,73 @@
-import React from 'react'
-import ReactDOM from 'react-dom/client'
-import { RouterProvider, createBrowserRouter } from 'react-router-dom'
-import App from './App.jsx'
-import './index.css'
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import {
+  RouterProvider,
+  createBrowserRouter,
+  Navigate,
+} from 'react-router-dom';
+import { AuthProvider, useAuth } from './context/AuthContext.jsx';
+import { ProtectedRoute } from './components/ProtectedRoute.jsx';
+import RoleLayout from './components/RoleLayout.jsx';
+import Login from './pages/Login/Login.jsx';
+import Home from './pages/Home/Home.jsx';
+import Scadenze from './pages/Scadenze/Scadenze.jsx';
+import Impatto from './pages/Impatto/Impatto.jsx';
+import './styles/index.css';
 
-// Importiamo le pagine che hai appena creato
-import Scadenze from './pages/Scadenze.jsx'
-import Turni from './pages/Turni.jsx'
-import Impatto from './pages/Impatto.jsx'
-import Messaggi from './pages/Messaggi.jsx'
-import Moduli from './pages/Moduli.jsx'
+function AppWithAuth() {
+  const { token, user, loading } = useAuth();
 
-// Creiamo il router
+  if (loading) return null;
+
+  // Se già autenticato e si atterra su /, redirect per ruolo
+  if (token && user) {
+    const ruolo = (user.ruolo || '').toLowerCase();
+    if (ruolo === 'admin') {
+      return <Navigate to="/scadenze" replace />;
+    }
+    return <Navigate to="/home" replace />;
+  }
+
+  return <Login />;
+}
+
 const router = createBrowserRouter([
+  { path: '/', element: <AppWithAuth /> },
   {
-    path: "/",
-    element: <App />, // App farà da "contenitore" con il menu
-    children: [
-      { index: true, element: <Scadenze /> }, // La pagina iniziale
-      { path: "turni", element: <Turni /> },
-      { path: "impatto", element: <Impatto /> },
-      { path: "messaggi", element: <Messaggi /> },
-      { path: "moduli", element: <Moduli /> },
-    ],
+    path: '/home',
+    element: (
+      <ProtectedRoute>
+        <Home />
+      </ProtectedRoute>
+    ),
   },
-])
+  {
+    path: '/scadenze',
+    element: (
+      <ProtectedRoute allowedRoles={['admin', 'operatore']}>
+        <RoleLayout>
+          <Scadenze />
+        </RoleLayout>
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/impatto',
+    element: (
+      <ProtectedRoute allowedRoles={['admin', 'operatore', 'donatore']}>
+        <RoleLayout>
+          <Impatto />
+        </RoleLayout>
+      </ProtectedRoute>
+    ),
+  },
+  { path: '*', element: <Navigate to="/" replace /> },
+]);
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <RouterProvider router={router} />
+    <AuthProvider>
+      <RouterProvider router={router} />
+    </AuthProvider>
   </React.StrictMode>,
-)
+);
