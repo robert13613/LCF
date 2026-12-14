@@ -5,7 +5,7 @@ ENV PYTHONPATH=/app
 
 # Installa le dipendenze
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --progress-bar off -r requirements.txt
 
 # Copia il codice dell'applicazione
 COPY . .

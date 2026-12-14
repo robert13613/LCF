@@ -8,11 +8,21 @@ Uso:
 Usa solo librerie standard Python: subprocess, shutil, secrets, sys, pathlib.
 """
 
+import os
 import shutil
 import secrets
 import sys
 import subprocess
+import time
 from pathlib import Path
+
+
+def _az_env():
+    """Ritorna l'ambiente per i sottoprocessi con encoding UTF-8 (Windows cp1252-safe)."""
+    env = os.environ.copy()
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
 
 # ---------------------------------------------------------------------------
 # Nomi risorsa (obbligatori)
@@ -74,10 +84,25 @@ def require_npm():
     return npm
 
 
-def run(cmd, cwd=None, check=False):
-    """Esegue un comando esterno restituendo il CompletedProcess."""
-    res = subprocess.run(cmd, text=True, capture_output=True, cwd=str(cwd) if cwd else None)
-    if check and res.returncode != 0:
+def run(cmd, cwd=None, check=False, capture=False):
+    """Esegue un comando esterno restituendo il CompletedProcess o stdout."""
+    # Risolve il primo elemento (eseguibile) con shutil.which così su Windows
+    # i percorsi .cmd / .bat (es. az.cmd) vengono trovati correttamente.
+    resolved_cmd = [shutil.which(cmd[0]) or cmd[0], *cmd[1:]]
+    res = subprocess.run(
+        resolved_cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        cwd=str(cwd) if cwd else None,
+        env=_az_env(),
+        check=check,
+    )
+    if capture:
+        return res.stdout.strip()
+    if res.returncode != 0:
         if res.stdout:
             print(res.stdout, end="")
         if res.stderr:
@@ -90,8 +115,11 @@ def az(cmd, check=True, cwd=None):
     res = subprocess.run(
         [require_az()] + cmd,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         capture_output=True,
         cwd=str(cwd) if cwd else None,
+        env=_az_env(),
     )
     if check and res.returncode != 0:
         if res.stdout:
@@ -100,6 +128,26 @@ def az(cmd, check=True, cwd=None):
             print(res.stderr, end="")
         die(f"Comando az fallito: az {' '.join(cmd)}\n{res.stderr.strip()}")
     return res
+
+
+def get_containerapp_fqdn(app_name: str, retries: int = 8, delay: int = 5) -> str:
+    """Recupera l'FQDN di una Container App con retry per la propagazione DNS."""
+    for attempt in range(1, retries + 1):
+        fqdn = run(
+            [
+                "az", "containerapp", "show",
+                "--name", app_name,
+                "--resource-group", RG,
+                "--query", "properties.configuration.ingress.fqdn",
+                "-o", "tsv",
+            ],
+            capture=True,
+        )
+        if fqdn and ".azurecontainerapps.io" in fqdn:
+            return fqdn
+        if attempt < retries:
+            time.sleep(delay)
+    die(f"Impossibile ottenere l'FQDN della Container App '{app_name}' dopo {retries} tentativi.")
 
 
 def read_env(path):
@@ -148,7 +196,10 @@ def check_login():
     res = subprocess.run(
         [require_az(), "account", "show"],
         text=True,
+        encoding="utf-8",
+        errors="replace",
         capture_output=True,
+        env=_az_env(),
     )
     if res.returncode != 0:
         print("Non sei loggato in Azure ('az account show' e' fallito).")
@@ -174,16 +225,16 @@ def cmd_up():
 
     print("🔑 Recupero password ACR...")
     creds = az(["acr", "credential", "show", "--name", ACR, "--query", "passwords[0].value", "-o", "tsv"])
-    acr_password = creds.stdout.strip()
-    if not acr_password:
+    acr_pass = creds.stdout.strip()
+    if not acr_pass:
         die("Impossibile recuperare la password dell'ACR.")
-    # acr_password recuperata per avere le credenziali admin dell'ACR a disposizione
+    # acr_pass recuperata per avere le credenziali admin dell'ACR a disposizione
 
     backend_dir = resolve_backend_dir()
 
     # 3) Build immagine backend
     print("🏗️  Build immagine backend (buby-backend:v1)...")
-    az(["acr", "build", "--registry", ACR, "--image", "buby-backend:v1", str(backend_dir)], cwd=ROOT)
+    az(["acr", "build", "--no-logs", "--registry", ACR, "--image", "buby-backend:v1", str(backend_dir)], cwd=ROOT)
 
     # 4) Container Apps Environment
     print(f"☁️  Creazione Container Apps Environment {ENV_NAME}...")
@@ -197,7 +248,7 @@ def cmd_up():
     ]
     env_vars = [
         "JWT_SECRET=secretref:jwt-secret",
-        "DB_PASS=secretref:db-pass",
+        "DB_PASSWORD=secretref:db-pass",
         f"DB_USER={db_env['DB_USER']}",
         f"DB_HOST={db_env['DB_HOST']}",
         f"DB_PORT={db_env['DB_PORT']}",
@@ -209,6 +260,9 @@ def cmd_up():
         "--resource-group", RG,
         "--environment", ENV_NAME,
         "--image", BE_IMAGE,
+        "--registry-server", f"{ACR}.azurecr.io",
+        "--registry-username", ACR,
+        "--registry-password", acr_pass,
         "--target-port", "8000",
         "--ingress", "external",
         "--min-replicas", "0",
@@ -223,13 +277,7 @@ def cmd_up():
 
     # 6) FQDN backend, frontend/.env.production, npm install + build
     print("🌐 Recupero FQDN del backend...")
-    fqdn_res = az([
-        "containerapp", "show", "--name", BE_APP, "--resource-group", RG,
-        "--query", "properties.ingressFqdn", "-o", "tsv",
-    ])
-    be_fqdn = fqdn_res.stdout.strip()
-    if not be_fqdn:
-        die("Impossibile ottenere l'FQDN del backend.")
+    be_fqdn = get_containerapp_fqdn(BE_APP)
     be_url = f"https://{be_fqdn}"
 
     fe_dir = resolve_frontend_dir()
@@ -248,7 +296,7 @@ def cmd_up():
 
     # 7) Build immagine frontend
     print("🏗️  Build immagine frontend (buby-frontend:v1)...")
-    az(["acr", "build", "--registry", ACR, "--image", "buby-frontend:v1", str(fe_dir)], cwd=ROOT)
+    az(["acr", "build", "--no-logs", "--registry", ACR, "--image", "buby-frontend:v1", str(fe_dir)], cwd=ROOT)
 
     # 8) Container App frontend
     print(f"🚀 Creazione Container App {FE_APP}...")
@@ -258,6 +306,9 @@ def cmd_up():
         "--resource-group", RG,
         "--environment", ENV_NAME,
         "--image", FE_IMAGE,
+        "--registry-server", f"{ACR}.azurecr.io",
+        "--registry-username", ACR,
+        "--registry-password", acr_pass,
         "--target-port", "80",
         "--ingress", "external",
         "--min-replicas", "0",
@@ -268,12 +319,8 @@ def cmd_up():
 
     # 9) URL finali
     print("🌐 Recupero FQDN del frontend...")
-    fe_fqdn_res = az([
-        "containerapp", "show", "--name", FE_APP, "--resource-group", RG,
-        "--query", "properties.ingressFqdn", "-o", "tsv",
-    ])
-    fe_fqdn = fe_fqdn_res.stdout.strip()
-    fe_url = f"https://{fe_fqdn}" if fe_fqdn else "(FQDN non disponibile)"
+    fe_fqdn = get_containerapp_fqdn(FE_APP)
+    fe_url = f"https://{fe_fqdn}"
 
     print("\n==============================================")
     print("🎉 Distribuzione completata con successo!")
@@ -297,6 +344,13 @@ def cmd_down():
 
 
 def main():
+    # Forza UTF-8 su stdout/stderr così le print() con emoji e barre di
+    # avanzamento non crashano su terminali con codepage cp1252 (Windows).
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
     if len(sys.argv) != 2 or sys.argv[1] not in ("up", "down"):
         print("Uso: python azure_manage.py [up|down]")
         sys.exit(1)
