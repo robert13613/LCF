@@ -39,6 +39,145 @@ class RispostaErroreApi(BaseModel):
     errore: DettaglioErroreApi
 
 
+class VolontarioBreveResponse(BaseModel):
+    volontario_id: str
+    nome: Optional[str]
+
+
+class TrasferimentoResponse(BaseModel):
+    id: int
+    da_punto_id: str
+    a_punto_id: str
+    categoria_id: int
+    categoria: str
+    kg: float
+    scadenza_piu_vicina: Optional[date]
+    motivo: str
+    messaggio_volontari: str
+    volontari_suggeriti: List[VolontarioBreveResponse]
+    stato: Literal["suggerito", "avvisato", "fatto", "ignorato"]
+
+
+class TrasferimentiResponse(BaseModel):
+    settimana: date
+    trasferimenti: List[TrasferimentoResponse]
+
+
+class AssegnazioneTurnoResponse(BaseModel):
+    assegnazione_id: str
+    volontario_id: str
+    nome: Optional[str]
+    stato: Literal["pianificato", "coperto", "parziale", "scoperto", "sostituito"]
+    ore_pianificate: float
+
+
+class PuntoRiepilogoTurniResponse(BaseModel):
+    punto_id: str
+    termometro: Optional[Literal["basso", "medio", "alto"]]
+
+
+class TurnoResponse(BaseModel):
+    turno_id: int
+    punto_id: str
+    data: date
+    fascia: Literal["mattina", "pomeriggio"]
+    ora_inizio: str
+    ora_fine: str
+    da_rinforzare: Optional[bool]
+    probabilita_scoperto: Optional[float]
+    assegnazioni: List[AssegnazioneTurnoResponse]
+
+
+class RiepilogoTurniResponse(BaseModel):
+    turni: int
+    assegnazioni: int
+    punti: List[PuntoRiepilogoTurniResponse]
+
+
+class TurniResponse(BaseModel):
+    settimana: date
+    riepilogo: RiepilogoTurniResponse
+    turni: List[TurnoResponse]
+
+
+class PeriodoImpattoResponse(BaseModel):
+    da: str
+    a: str
+
+
+class TotaliImpattoResponse(BaseModel):
+    kg_recuperati: float
+    kg_distribuiti_stimati: float
+    kg_scartati: float
+    tasso_spreco: Optional[float]
+    pasti_equivalenti: int
+    ore_volontariato: float
+    tasso_scopertura_turni: Optional[float]
+    nuclei_attivi: int
+    persone_raggiunte: int
+    minori_raggiunti: int
+
+
+class MeseImpattoResponse(BaseModel):
+    mese: str
+    kg_recuperati: float
+    kg_distribuiti_stimati: float
+    kg_scartati: float
+    pasti_equivalenti: int
+    ore_volontariato: float
+    tasso_scopertura_turni: Optional[float]
+
+
+class IpotesiImpattoResponse(BaseModel):
+    kg_per_pasto: float
+    note: List[str]
+
+
+class VolontariImpattoResponse(BaseModel):
+    volontari_attivi: int
+    turni_coperti: int
+    ore_volontariato: float
+    sostituzioni: int
+
+
+class SalvaScadenzeImpattoResponse(BaseModel):
+    trasferimenti_suggeriti: int
+    trasferimenti_fatti: int
+    kg_trasferiti: float
+    riduzione_spreco_stimata: Optional[float]
+
+
+class SentimentBeneficiariResponse(BaseModel):
+    negativo: int
+    neutro: int
+    positivo: int
+
+
+class CitazioneBeneficiariResponse(BaseModel):
+    mese: str
+    punto_id: Optional[str]
+    voto: Optional[int]
+    testo_anonimizzato: str
+
+
+class VoceBeneficiariResponse(BaseModel):
+    n_messaggi: int
+    voto_medio: Optional[float]
+    sentiment: SentimentBeneficiariResponse
+    citazioni: List[CitazioneBeneficiariResponse]
+
+
+class ImpattoResponse(BaseModel):
+    periodo: PeriodoImpattoResponse
+    punto_id: Optional[str]
+    totali: TotaliImpattoResponse
+    mensile: List[MeseImpattoResponse]
+    volontari: VolontariImpattoResponse
+    salva_scadenze: SalvaScadenzeImpattoResponse
+    voce_beneficiari: VoceBeneficiariResponse
+    ipotesi: IpotesiImpattoResponse
+
+
 class NuovaSostituzione(BaseModel):
     sostituto_id: str = Field(..., pattern=r"^V\d{3}$")
 
@@ -206,85 +345,65 @@ def leggi_scadenze(
     settimana: Optional[date] = Query(None),
     db: Session = Depends(get_db)
 ):
+    """Contratto v0.2.3: giacenze FEFO del punto + previsione_arrivi con quota equa (query 2 di query_contratto.sql)."""
     verifica_punto(db, punto)
     sett = risolvi_settimana(db, settimana)
-
-    righe_raw = db.execute(text("""
-        SELECT
-            g.categoria_id,
-            c.nome AS categoria,
-            g.kg,
-            g.kg_stimato,
-            g.scadenza_piu_vicina,
-            (g.scadenza_piu_vicina - :sett) AS giorni_alla_scadenza,
-            c.richiede_frigo
-        FROM solidale.giacenza g
-        JOIN solidale.categoria_prodotto c ON c.id = g.categoria_id
-        WHERE g.punto_id = :punto
-          AND g.data_rilevazione = :sett
-          AND g.kg > 0
-        ORDER BY (g.scadenza_piu_vicina - :sett) ASC NULLS LAST;
-    """), {"punto": punto, "sett": sett}).mappings().all()
-
-    righe = []
-    kg_in_giacenza = 0.0
-    kg_urgenza_alta = 0.0
-    kg_scaduti = 0.0
-
-    for r in righe_raw:
-        giorni = r["giorni_alla_scadenza"]
-        kg_val = round(float(r["kg"]), 1)
-        kg_in_giacenza += kg_val
-
-        if giorni is None:
-            urgenza = "nessuna"
-        elif giorni < 0:
-            urgenza = "scaduta"
-            kg_scaduti += kg_val
-        elif giorni <= 2:
-            urgenza = "alta"
-            kg_urgenza_alta += kg_val
-        elif giorni <= 7:
-            urgenza = "media"
-        else:
-            urgenza = "bassa"
-
-        righe.append({
-            "categoria_id": r["categoria_id"],
-            "categoria": r["categoria"],
-            "kg": kg_val,
-            "kg_stimato": bool(r["kg_stimato"]),
-            "scadenza_piu_vicina": r["scadenza_piu_vicina"].isoformat() if r["scadenza_piu_vicina"] else None,
-            "giorni_alla_scadenza": giorni,
-            "urgenza": urgenza,
-            "richiede_frigo": bool(r["richiede_frigo"])
-        })
-
-    prev = db.execute(text("""
-        SELECT donato_kg, distribuito_kg, modello
-        FROM solidale.previsione
-        WHERE punto_id = :punto AND settimana_riferimento = :sett
-        LIMIT 1;
-    """), {"punto": punto, "sett": sett}).mappings().first()
-
-    return {
-        "punto_id": punto,
-        "settimana": sett.isoformat(),
-        "righe": righe,
-        "totali": {
-            "kg_in_giacenza": round(kg_in_giacenza, 1),
-            "kg_urgenza_alta": round(kg_urgenza_alta, 1),
-            "kg_scaduti": round(kg_scaduti, 1)
-        },
-        "previsione_settimana_successiva": {
-            "donato_kg": round(float(prev["donato_kg"]), 1),
-            "distribuito_kg": round(float(prev["distribuito_kg"]), 1),
-            "modello": prev["modello"]
-        } if prev else None
-    }
+    return db.execute(text(SQL_SCADENZE), {"punto": punto, "sett": sett}).scalar()
 
 
-@api.get("/trasferimenti", tags=["Scadenze"])
+SQL_SCADENZE = """
+WITH par AS (
+  SELECT CAST(:punto AS text) AS punto,
+         CAST(:sett AS date) AS sett,
+         (SELECT valore FROM solidale.parametro WHERE chiave = 'giorni_urgenza_alta') AS g_alta,
+         (SELECT valore FROM solidale.parametro WHERE chiave = 'giorni_urgenza_media') AS g_media
+), righe AS (
+  SELECT g.categoria_id, c.nome AS categoria, g.kg, (g.unita = 'pz') AS kg_stimato,
+         g.scadenza_piu_vicina, g.scadenza_piu_vicina - p.sett AS giorni, c.richiede_frigo,
+         CASE WHEN g.scadenza_piu_vicina IS NULL THEN 'nessuna'
+              WHEN g.scadenza_piu_vicina - p.sett < 0 THEN 'scaduta'
+              WHEN g.scadenza_piu_vicina - p.sett <= p.g_alta THEN 'alta'
+              WHEN g.scadenza_piu_vicina - p.sett <= p.g_media THEN 'media'
+              ELSE 'bassa' END AS urgenza
+  FROM solidale.giacenza g
+  JOIN solidale.categoria_prodotto c ON c.id = g.categoria_id
+  JOIN par p ON g.punto_id = p.punto AND g.data_rilevazione = p.sett
+  WHERE g.kg > 0
+), prev_righe AS (
+  SELECT DISTINCT ON (pr.target)
+         pr.id, pr.target, pr.valore_previsto, pr.modello, pr.generata_il
+  FROM solidale.previsione pr
+  JOIN par p ON pr.punto_id = p.punto AND pr.periodo_inizio = p.sett + 7
+  WHERE pr.categoria_id IS NULL
+    AND pr.target IN ('donato_kg', 'distribuito_kg')
+  ORDER BY pr.target, pr.generata_il DESC, pr.id DESC
+), prev AS (
+  SELECT count(*) AS n,
+         max(valore_previsto) FILTER (WHERE target = 'donato_kg') AS donato_kg,
+         max(valore_previsto) FILTER (WHERE target = 'distribuito_kg') AS distribuito_kg,
+         (array_agg(modello ORDER BY generata_il DESC, id DESC))[1] AS modello
+  FROM prev_righe
+)
+SELECT json_build_object(
+  'punto_id', (SELECT punto FROM par),
+  'settimana', (SELECT sett FROM par),
+  'righe', coalesce((SELECT json_agg(json_build_object(
+              'categoria_id', categoria_id, 'categoria', categoria, 'kg', round(kg, 1),
+              'kg_stimato', kg_stimato, 'scadenza_piu_vicina', scadenza_piu_vicina,
+              'giorni_alla_scadenza', giorni, 'urgenza', urgenza, 'richiede_frigo', richiede_frigo)
+            ORDER BY giorni NULLS LAST, categoria) FROM righe), '[]'::json),
+  'totali', (SELECT json_build_object(
+              'kg_in_giacenza', round(coalesce(sum(kg), 0), 1),
+              'kg_urgenza_alta', round(coalesce(sum(kg) FILTER (WHERE urgenza = 'alta'), 0), 1),
+              'kg_scaduti', round(coalesce(sum(kg) FILTER (WHERE urgenza = 'scaduta'), 0), 1))
+            FROM righe),
+  'previsione_settimana_successiva', (SELECT CASE WHEN n = 0 THEN NULL ELSE json_build_object(
+              'donato_kg', donato_kg, 'distribuito_kg', distribuito_kg, 'modello', modello) END FROM prev)
+) AS risposta;
+"""
+
+
+@api.get("/trasferimenti", tags=["Scadenze"], response_model=TrasferimentiResponse)
 def leggi_trasferimenti(
     punto: Optional[str] = Query(None, pattern=r"^PR\d{2}$"),
     settimana: Optional[date] = Query(None),
@@ -341,7 +460,7 @@ def leggi_trasferimenti(
     }
 
 
-@api.get("/turni", tags=["Turni"])
+@api.get("/turni", tags=["Turni"], response_model=TurniResponse)
 def leggi_turni(
     punto: Optional[str] = Query(None, pattern=r"^PR\d{2}$"),
     settimana: Optional[date] = Query(None),
@@ -380,14 +499,13 @@ def leggi_turni(
     rows = db.execute(text(query_turni), params).mappings().all()
 
     turni_map = {}
-    probabilita_per_punto = {}
     tot_assegnazioni = 0
 
     for row in rows:
         tid = row["turno_id"]
         if tid not in turni_map:
             probabilita = (
-                round(float(row["probabilita_scoperto"]), 3)
+                float(row["probabilita_scoperto"])
                 if row["probabilita_scoperto"] is not None
                 else None
             )
@@ -402,8 +520,6 @@ def leggi_turni(
                 "probabilita_scoperto": probabilita,
                 "assegnazioni": []
             }
-            if probabilita is not None:
-                probabilita_per_punto.setdefault(row["punto_id"], []).append(probabilita)
 
         if row["assegnazione_id"]:
             tot_assegnazioni += 1
@@ -416,22 +532,14 @@ def leggi_turni(
             })
 
     lista_turni = list(turni_map.values())
-    riepilogo_punti = []
-    for punto_id in sorted({turno["punto_id"] for turno in lista_turni}):
-        probabilita = probabilita_per_punto.get(punto_id, [])
-        probabilita_massima = max(probabilita) if probabilita else None
-        if probabilita_massima is None:
-            termometro = None
-        elif probabilita_massima >= 0.30:
-            termometro = "alto"
-        elif probabilita_massima >= 0.15:
-            termometro = "medio"
-        else:
-            termometro = "basso"
-        riepilogo_punti.append({
+    # Lo schema attuale non persiste il termometro a livello di punto.
+    riepilogo_punti = [
+        {
             "punto_id": punto_id,
-            "termometro": termometro
-        })
+            "termometro": None
+        }
+        for punto_id in sorted({turno["punto_id"] for turno in lista_turni})
+    ]
 
     return {
         "settimana": sett.isoformat(),
@@ -575,102 +683,160 @@ def registra_sostituzione(
     }
 
 
-@api.get("/impatto", tags=["Impatto"])
+@api.get("/impatto", tags=["Impatto"], response_model=ImpattoResponse)
 def leggi_impatto(
     da: str = Query("2025-09", pattern=r"^\d{4}-\d{2}$"),
     a: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}$"),
     punto: Optional[str] = Query(None, pattern=r"^PR\d{2}$"),
     db: Session = Depends(get_db)
 ):
+    try:
+        da_inizio = date.fromisoformat(f"{da}-01")
+        a_inizio = date.fromisoformat(f"{a}-01") if a else None
+    except ValueError as exc:
+        raise ApiError(
+            400,
+            "parametro_non_valido",
+            "I parametri da e a devono indicare mesi validi nel formato YYYY-MM."
+        ) from exc
+
+    if a_inizio is not None and a_inizio < da_inizio:
+        raise ApiError(400, "parametro_non_valido", "Il mese a non può precedere il mese da.")
+
     if punto:
         verifica_punto(db, punto)
 
-    query_str = "SELECT * FROM solidale.v_impatto_mensile WHERE mese >= :da"
-    params = {"da": da}
-    if a:
-        query_str += " AND mese <= :a"
-        params["a"] = a
-    if punto:
-        query_str += " AND punto_id = :punto"
-        params["punto"] = punto
-    query_str += " ORDER BY mese ASC;"
+    return db.execute(text(SQL_IMPATTO), {
+        "da": da,
+        "a": a,
+        "punto": punto,
+    }).scalar_one()
 
-    righe = db.execute(text(query_str), params).mappings().all()
 
-    mensile = []
-    tot_rec = tot_dist = tot_scart = tot_ore = 0.0
-    tot_pasti = 0
-    tassi_scop = []
-
-    for r in righe:
-        rec = round(float(r.get("kg_recuperati") or 0), 1)
-        dist = round(float(r.get("kg_distribuiti_stimati") or 0), 1)
-        scart = round(float(r.get("kg_scartati") or 0), 1)
-        pasti = int(r.get("pasti_equivalenti") or 0)
-        ore = round(float(r.get("ore_volontariato") or 0), 1)
-        tasso_scop = round(float(r.get("tasso_scopertura_turni") or 0), 3)
-
-        tot_rec += rec
-        tot_dist += dist
-        tot_scart += scart
-        tot_pasti += pasti
-        tot_ore += ore
-        tassi_scop.append(tasso_scop)
-
-        mensile.append({
-            "mese": r["mese"],
-            "kg_recuperati": rec,
-            "kg_distribuiti_stimati": dist,
-            "kg_scartati": scart,
-            "pasti_equivalenti": pasti,
-            "ore_volontariato": ore,
-            "tasso_scopertura_turni": tasso_scop
-        })
-
-    ben_query = """
-        SELECT
-            COUNT(*) AS nuclei_attivi,
-            COALESCE(SUM(componenti), 0) AS persone_raggiunte,
-            COALESCE(SUM(minori), 0) AS minori_raggiunti
-        FROM solidale.beneficiario
-        WHERE attivo = true
-    """
-    ben_params = {}
-    if punto:
-        ben_query += " AND punto_id = :punto"
-        ben_params["punto"] = punto
-
-    ben_row = db.execute(text(ben_query), ben_params).mappings().first()
-
-    ultimo_mese = mensile[-1]["mese"] if mensile else (a or da)
-    tasso_spreco = round(tot_scart / tot_rec, 3) if tot_rec > 0 else 0.0
-    tasso_scop_medio = round(sum(tassi_scop) / len(tassi_scop), 3) if tassi_scop else 0.0
-
-    return {
-        "periodo": {"da": da, "a": ultimo_mese},
-        "punto_id": punto,
-        "totali": {
-            "kg_recuperati": round(tot_rec, 1),
-            "kg_distribuiti_stimati": round(tot_dist, 1),
-            "kg_scartati": round(tot_scart, 1),
-            "tasso_spreco": tasso_spreco,
-            "pasti_equivalenti": tot_pasti,
-            "ore_volontariato": round(tot_ore, 1),
-            "tasso_scopertura_turni": tasso_scop_medio,
-            "nuclei_attivi": int(ben_row["nuclei_attivi"]) if ben_row else 0,
-            "persone_raggiunte": int(ben_row["persone_raggiunte"]) if ben_row else 0,
-            "minori_raggiunti": int(ben_row["minori_raggiunti"]) if ben_row else 0
-        },
-        "mensile": mensile,
-        "ipotesi": {
-            "kg_per_pasto": 0.5,
-            "note": [
-                "Le distribuzioni sono stimate con il bilancio di magazzino (giacenza iniziale + donato − scartato − giacenza finale).",
-                "Gli scarti sono una stima minima: alcuni punti li registrano meno degli altri.",
-                "I pezzi sono convertiti in kg con un peso medio per categoria."
-            ]
-        }
-    }
+SQL_IMPATTO = """
+WITH input AS (
+  SELECT to_date(coalesce(nullif(:da, ''), '2025-09'), 'YYYY-MM') AS da,
+         to_date(nullif(:a, ''), 'YYYY-MM') AS a_input,
+         nullif(:punto, '') AS punto
+), par AS (
+  SELECT i.da,
+         coalesce(i.a_input,
+                  greatest(i.da, coalesce((SELECT max(mese) FROM solidale.v_impatto_mensile), i.da))) AS a,
+         i.punto,
+         (SELECT valore FROM solidale.parametro WHERE chiave = 'kg_per_pasto') AS kg_per_pasto
+  FROM input i
+), mesi AS (
+  SELECT generate_series(da, a, interval '1 month')::date AS mese FROM par
+), imp AS (
+  SELECT v.mese, sum(v.kg_recuperati) AS kg_recuperati, sum(v.kg_distribuiti) AS kg_distribuiti,
+         sum(v.kg_scartati) AS kg_scartati, sum(v.pasti_equivalenti) AS pasti
+  FROM solidale.v_impatto_mensile v CROSS JOIN par p
+  WHERE v.mese BETWEEN p.da AND p.a
+    AND (p.punto IS NULL OR v.punto_id = p.punto)
+  GROUP BY v.mese
+), tur AS (
+  SELECT date_trunc('month', t.data)::date AS mese,
+         count(*) AS assegnazioni,
+         count(*) FILTER (WHERE a.stato = 'scoperto') AS scoperte,
+         coalesce(sum(a.ore_effettive), 0) AS ore
+  FROM solidale.assegnazione a
+  JOIN solidale.turno t ON t.id = a.turno_id
+  CROSS JOIN par p
+  WHERE t.data >= p.da
+    AND t.data < (p.a + interval '1 month')
+    AND (p.punto IS NULL OR t.punto_id = p.punto)
+  GROUP BY 1
+), serie AS (
+  SELECT m.mese,
+         coalesce(i.kg_recuperati, 0) AS kg_recuperati,
+         coalesce(i.kg_distribuiti, 0) AS kg_distribuiti,
+         coalesce(i.kg_scartati, 0) AS kg_scartati,
+         coalesce(i.pasti, 0) AS pasti,
+         coalesce(tu.ore, 0) AS ore,
+         coalesce(tu.assegnazioni, 0) AS assegnazioni,
+         coalesce(tu.scoperte, 0) AS scoperte
+  FROM mesi m
+  LEFT JOIN imp i USING (mese)
+  LEFT JOIN tur tu USING (mese)
+), ben AS (
+  SELECT count(*) AS nuclei, coalesce(sum(n_componenti), 0) AS persone, coalesce(sum(n_minori), 0) AS minori
+  FROM solidale.beneficiario b CROSS JOIN par p
+  WHERE b.stato_scheda = 'attiva' AND (p.punto IS NULL OR b.punto_riferimento_id = p.punto)
+), vol AS (
+  SELECT count(DISTINCT CASE WHEN a.stato = 'sostituito' THEN a.sostituto_id ELSE a.volontario_id END)
+           FILTER (WHERE a.stato IN ('coperto','sostituito')) AS volontari_attivi,
+         count(*) FILTER (WHERE a.stato IN ('coperto','sostituito')) AS turni_coperti,
+         coalesce(sum(a.ore_effettive), 0) AS ore,
+         count(*) FILTER (WHERE a.stato = 'sostituito') AS sostituzioni
+  FROM solidale.assegnazione a
+  JOIN solidale.turno t ON t.id = a.turno_id
+  CROSS JOIN par p
+  WHERE t.data >= p.da AND t.data < (p.a + interval '1 month')
+    AND (p.punto IS NULL OR t.punto_id = p.punto)
+), salva AS (
+  SELECT count(*) AS suggeriti,
+         count(*) FILTER (WHERE ts.stato = 'fatto') AS fatti,
+         coalesce(sum(ts.kg) FILTER (WHERE ts.stato = 'fatto'), 0) AS kg_fatti
+  FROM solidale.trasferimento_suggerito ts CROSS JOIN par p
+  WHERE ts.settimana >= p.da AND ts.settimana < (p.a + interval '1 month')
+    AND (p.punto IS NULL OR ts.da_punto_id = p.punto)
+), voce AS (
+  SELECT m.*, to_char(m.ricevuto_il, 'YYYY-MM') AS mese
+  FROM solidale.messaggio m CROSS JOIN par p
+  WHERE m.fonte IN ('recensione', 'feedback_app') AND m.autore_ruolo = 'beneficiario'
+    AND m.ricevuto_il >= (p.da::timestamp AT TIME ZONE 'Europe/Rome')
+    AND m.ricevuto_il < ((p.a + interval '1 month')::timestamp AT TIME ZONE 'Europe/Rome')
+    AND (p.punto IS NULL OR m.punto_id = p.punto)
+)
+SELECT json_build_object(
+  'periodo', (SELECT json_build_object('da', to_char(da, 'YYYY-MM'), 'a', to_char(a, 'YYYY-MM')) FROM par),
+  'punto_id', (SELECT punto FROM par),
+  'totali', (SELECT json_build_object(
+      'kg_recuperati', round(sum(kg_recuperati), 1),
+      'kg_distribuiti_stimati', round(sum(kg_distribuiti), 1),
+      'kg_scartati', round(sum(kg_scartati), 1),
+      'tasso_spreco', round(sum(kg_scartati) / nullif(sum(kg_recuperati), 0), 3),
+      'pasti_equivalenti', sum(pasti)::int,
+      'ore_volontariato', round(sum(ore), 1),
+      'tasso_scopertura_turni', round(sum(scoperte)::numeric / nullif(sum(assegnazioni), 0), 3),
+      'nuclei_attivi', (SELECT nuclei FROM ben),
+      'persone_raggiunte', (SELECT persone FROM ben),
+      'minori_raggiunti', (SELECT minori FROM ben)) FROM serie),
+  'mensile', coalesce((SELECT json_agg(json_build_object(
+      'mese', to_char(mese, 'YYYY-MM'),
+      'kg_recuperati', round(kg_recuperati, 1), 'kg_distribuiti_stimati', round(kg_distribuiti, 1),
+      'kg_scartati', round(kg_scartati, 1), 'pasti_equivalenti', pasti::int,
+      'ore_volontariato', round(ore, 1),
+      'tasso_scopertura_turni', round(scoperte::numeric / nullif(assegnazioni, 0), 3)) ORDER BY mese)
+    FROM serie), '[]'::json),
+  'volontari', (SELECT json_build_object(
+      'volontari_attivi', volontari_attivi, 'turni_coperti', turni_coperti,
+      'ore_volontariato', round(ore, 1), 'sostituzioni', sostituzioni) FROM vol),
+  'salva_scadenze', (SELECT json_build_object(
+      'trasferimenti_suggeriti', suggeriti, 'trasferimenti_fatti', fatti,
+      'kg_trasferiti', round(kg_fatti, 1),
+      'riduzione_spreco_stimata', (SELECT valore FROM solidale.parametro WHERE chiave = 'riduzione_spreco_stimata'))
+    FROM salva),
+  'voce_beneficiari', json_build_object(
+      'n_messaggi', (SELECT count(*) FROM voce),
+      'voto_medio', (SELECT round(avg(voto), 1) FROM voce),
+      'sentiment', (SELECT json_build_object(
+          'negativo', count(*) FILTER (WHERE sentiment = 'negativo'),
+          'neutro', count(*) FILTER (WHERE sentiment = 'neutro'),
+          'positivo', count(*) FILTER (WHERE sentiment = 'positivo')) FROM voce),
+      'citazioni', coalesce((SELECT json_agg(json_build_object(
+          'mese', mese, 'punto_id', punto_id, 'voto', voto, 'testo_anonimizzato', testo_anonimizzato))
+        FROM (SELECT * FROM voce WHERE sentiment = 'positivo'
+              ORDER BY sentiment_punteggio DESC NULLS LAST, ricevuto_il DESC LIMIT 3) c), '[]'::json)),
+  'ipotesi', json_build_object(
+      'kg_per_pasto', (SELECT kg_per_pasto FROM par),
+      'note', json_build_array(
+        'Le distribuzioni sono stimate con il bilancio di magazzino (giacenza iniziale + donato − scartato − giacenza finale).',
+        'Gli scarti sono una stima minima: alcuni punti li registrano meno degli altri.',
+        'I pezzi sono convertiti in kg con un peso medio per categoria.',
+        'riduzione_spreco_stimata viene dalla simulazione lug-ott 2026 del Salva-scadenze (ipotesi ottimistica), non da una misura.'))
+) AS risposta;
+"""
 
 
 @api.get("/messaggi", tags=["Messaggi"])

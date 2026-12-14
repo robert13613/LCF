@@ -7,7 +7,7 @@ Questo file viene aggiornato progressivamente con l'avanzamento dei moduli, degl
 
 ## 1. Stack Tecnologico
 - **Linguaggio:** Python 3.12+
-- **Framework Web & API:** FastAPI, Uvicorn, Pydantic (allineato al contratto API `v0.2.1` / `docs/api/openapi.yaml`)
+- **Framework Web & API:** FastAPI, Uvicorn, Pydantic (allineato al contratto API `v0.2.2` / `docs/api/openapi.yaml`)
 - **ORM & Database:** SQLAlchemy 2.x + PostgreSQL su Supabase (`psycopg2-binary`)
 - **Sicurezza & Privacy:** `bcrypt` per la verifica delle password; anonimizzazione automatica dei dati sensibili (CF, email, telefono) tramite espressioni regolari
 - **Moduli operativi:** inserimento diretto di giacenze e scarti tramite API JSON
@@ -17,7 +17,7 @@ Questo file viene aggiornato progressivamente con l'avanzamento dei moduli, degl
 
 ## 2. Architettura del Database
 Il database PostgreSQL su Supabase è suddiviso in due schemi principali per garantire la conformità GDPR:
-- **`solidale`**: tabelle operative (donazioni, giacenze, scarti, turni, assegnazioni, messaggi, previsioni). La tabella `caricamento` resta nello schema ma non è usata dalla versione 0.2.1.
+- **`solidale`**: tabelle operative (donazioni, giacenze, scarti, turni, assegnazioni, messaggi, previsioni). La tabella `caricamento` resta nello schema ma non è usata dalla versione 0.2.2.
 - **`riservato`**: dati personali, anagrafiche identificative e credenziali di accesso (`utente`).
 
 ---
@@ -151,6 +151,10 @@ Il modulo utilizza l'istanza centralizzata `db` esportata da `CollegamentoDB/col
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/scadenze` | `punto` (obbligatorio, `^PR\d{2}$`)<br>`settimana` (opzionale, `YYYY-MM-DD`) \vert{} Restituisce le giacenze con `kg > 0` del punto selezionato, calcola i giorni alla scadenza, assegna la classe di urgenza, calcola i totali (`kg_in_giacenza`, `kg_urgenza_alta`, `kg_scaduti`) e include la previsione della settimana successiva (`solidale.previsione`). \vert{} \vert{} `GET` \vert{} `/api/trasferimenti` \vert{} `punto` (opzionale, `^PR\d{2}$`)<br>`settimana` (opzionale, `YYYY-MM-DD`) | Restituisce i trasferimenti suggeriti (`solidale.trasferimento_suggerito`) in partenza o in arrivo sul punto indicato, ordinati per scadenza più vicina. |
 
+Per `/api/scadenze`, `kg_stimato` è derivato da `giacenza.unita = 'pz'`; le righe sono ordinate
+per giorni alla scadenza crescente (null in fondo). Le soglie vengono lette da `solidale.parametro`
+e la previsione della settimana successiva usa l'ultima generazione disponibile per target.
+
 ### 4.3 Turni e Sostituzioni Volontari
 | Metodo | Percorso | Parametri / Body | Risposta e Funzionamento |
 | :--- | :--- | :--- | :--- |
@@ -161,7 +165,7 @@ Il modulo utilizza l'istanza centralizzata `db` esportata da `CollegamentoDB/col
 ### 4.4 Impatto Sociale
 | Metodo | Percorso | Parametri | Risposta e Funzionamento |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/impatto` | `da` (default `"2025-09"`, `YYYY-MM`)<br>`a` (opzionale, `YYYY-MM`)<br>`punto` (opzionale, `^PR\d{2}$`) | Interroga la vista `solidale.v_impatto_mensile` e `solidale.beneficiario`, aggregando kg recuperati, distribuiti stimati, scartati, tasso spreco, pasti equivalenti (`0.5 kg/pasto`), ore di volontariato e nuclei/persone/minori raggiunti. |
+| `GET` | `/api/impatto` | `da` (default `"2025-09"`, `YYYY-MM`)<br>`a` (opzionale, `YYYY-MM`)<br>`punto` (opzionale, `^PR\d{2}$`) | Restituisce totali e serie mensile, riepiloghi di volontari, Salva-scadenze e messaggi anonimizzati dei beneficiari, oltre alle ipotesi. |
 
 ### 4.5 Messaggi e Feedback
 | Metodo | Percorso | Parametri / Body | Risposta e Funzionamento |
@@ -186,11 +190,9 @@ Il modulo utilizza l'istanza centralizzata `db` esportata da `CollegamentoDB/col
   - $\le 7$ giorni $\rightarrow$ `media`
   - $> 7$ giorni $\rightarrow$ `bassa`
   - scadenza assente $\rightarrow$ `nessuna`
-- **Termometro per punto (`/api/turni`):** usa la probabilità massima dei turni del punto nella settimana:
-  - $\ge 0.30 \rightarrow$ `alto`
-  - $\ge 0.15$ e $< 0.30 \rightarrow$ `medio`
-  - $< 0.15 \rightarrow$ `basso`
-  - nessuna stima disponibile $\rightarrow$ `null`
+- **Termometro per punto (`/api/turni`):** è letto dal valore persistito dal modello. Lo schema attuale non
+  prevede una colonna a livello di punto, quindi l'API restituisce `null`; `da_rinforzare` e
+  `probabilita_scoperto` sono letti da `solidale.rischio_turno`.
 - **Vincoli sulle Sostituzioni (`/api/assegnazioni/{id}/sostituzione`):**
   - Se l'assegnazione è già stata sostituita $\rightarrow$ **HTTP 409** (`gia_sostituito`).
   - Se il sostituto coincide con il volontario già assegnato, non esiste, ha `attivo = false` oppure è già impegnato (come titolare o sostituto) nella stessa data e fascia oraria $\rightarrow$ **HTTP 422** (`sostituto_non_valido`).

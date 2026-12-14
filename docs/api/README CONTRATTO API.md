@@ -1,4 +1,4 @@
-# Contratto API – versione 0.2.1
+# Contratto API – versione 0.2.2
 
 Il contratto tra team dati (DAI) e team web (WSA): quali richieste fa l'app, con quali parametri,
 e quali campi riceve (nome, tipo, unità). Si congela dopo l'approvazione di Mattia e Tommaso (card W1-09).
@@ -31,7 +31,7 @@ Lo schema del database a cui si riferisce il contratto è `docs/schema/buby_soli
 | Turni | `GET /api/turni?punto=&settimana=` | probabilità e indicazione di rinforzo per turno, termometro per punto |
 | Turni | `GET /api/assegnazioni/T04425/sostituti` | classifica dei sostituti |
 | Turni | `POST /api/assegnazioni/T04425/sostituzione` | registra il sostituto |
-| Impatto | `GET /api/impatto?da=2025-09&a=2026-10&punto=` | totali e serie mensile, con le ipotesi |
+| Impatto | `GET /api/impatto?da=2025-09&a=2026-10&punto=` | totali, serie mensile, volontari, Salva-scadenze, voce beneficiari e ipotesi |
 | Messaggi | `GET /api/messaggi?categoria=&punto=&pagina=` | messaggi anonimizzati e classificati, con sentiment e blocco "soddisfazione" (voto medio e distribuzione 1–5) |
 | Form donazione | `POST /api/donazioni` | crea una donazione con stato "offerta" |
 | Form feedback | `POST /api/feedback` | salva un feedback: chi lo dà, voto 1–5, punto e commento facoltativi |

@@ -70,7 +70,8 @@ class NuovaDonazione(BaseModel):
 ### 4.2 Scadenze e Trasferimenti (`Tag: Scadenze`)
 - **`GET /api/scadenze`**
   - **Query Params:** `punto` (obbligatorio, `^PR\d{2}$`), `settimana` (opzionale, lunedì `YYYY-MM-DD`).
-  - **Risposta (`200 OK`):** elenca le giacenze con `kg > 0` ordinate per scadenza più vicina, calcola i totali (`kg_in_giacenza`, `kg_urgenza_alta`, `kg_scaduti`) e allega la previsione della settimana successiva (`solidale.previsione`).
+  - **Risposta (`200 OK`):** elenca le giacenze con `kg > 0` ordinate per giorni alla scadenza crescente (null in fondo), calcola i totali e allega la previsione della settimana successiva (`solidale.previsione`), usando l'ultima generazione disponibile per target.
+  - `kg_stimato` è derivato da `giacenza.unita = 'pz'`; le soglie di urgenza sono lette da `solidale.parametro`.
   - **Regola di urgenza (`giorni_alla_scadenza = scadenza_piu_vicina - settimana`):**
     - `< 0` $\rightarrow$ `"scaduta"`
     - `<= 2` $\rightarrow$ `"alta"`
@@ -86,7 +87,7 @@ class NuovaDonazione(BaseModel):
 - **`GET /api/turni`**
   - **Query Params:** `punto` (opzionale, `^PR\d{2}$`), `settimana` (opzionale, lunedì `YYYY-MM-DD`).
   - **Risposta (`200 OK`):** restituisce i turni dell'intera settimana (lunedì–domenica) con le assegnazioni dei volontari e il riepilogo complessivo.
-  - **Calcolo rischio scopertura (`probabilita_scoperto`):** `>= 0.30` (`"alto"`), `>= 0.15` (`"medio"`), `< 0.15` (`"basso"`).
+  - **Rischio scopertura:** `da_rinforzare` e `probabilita_scoperto` provengono da `solidale.rischio_turno`; il termometro per punto è `null` perché lo schema attuale non persiste il livello.
 
 - **`GET /api/assegnazioni/{assegnazione_id}/sostituti`**
   - **Path Params:** `assegnazione_id` (`str`).
@@ -105,7 +106,7 @@ class NuovaDonazione(BaseModel):
 ### 4.4 Impatto Sociale (`Tag: Impatto`)
 - **`GET /api/impatto`**
   - **Query Params:** `da` (default `"2025-09"`, `YYYY-MM`), `a` (opzionale, `YYYY-MM`), `punto` (opzionale, `^PR\d{2}$`).
-  - **Risposta (`200 OK`):** aggrega i dati mensili da `solidale.v_impatto_mensile` (`kg_recuperati`, `kg_distribuiti_stimati`, `kg_scartati`, `pasti_equivalenti` con fattore `0.5 kg/pasto`, `ore_volontariato`, `tasso_scopertura_turni`) e i dati sui beneficiari attivi (`nuclei_attivi`, `persone_raggiunte`, `minori_raggiunti`).
+  - **Risposta (`200 OK`):** include totali e serie mensile, riepiloghi di volontari e Salva-scadenze, e fino a tre citazioni anonimizzate dei beneficiari.
 
 ### 4.5 Messaggi e Feedback (`Tag: Messaggi`)
 - **`GET /api/messaggi`**
@@ -155,7 +156,7 @@ Ogni errore gestito dagli endpoint solleva `ApiError(status_code, codice, messag
 
 ## 6. Note per il Deploy su Azure
 
-- La tabella `solidale.caricamento` resta nello schema database ma non è utilizzata dagli endpoint della versione 0.2.1.
+- La tabella `solidale.caricamento` resta nello schema database ma non è utilizzata dagli endpoint della versione 0.2.2.
 
 
 

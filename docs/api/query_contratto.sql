@@ -1,5 +1,5 @@
 -- =====================================================================
--- Buby Solidale – una query per ogni richiesta del contratto API v0.2 (schema v1.0 + v1.1)
+-- Buby Solidale – una query per ogni richiesta del contratto API v0.2.2 (schema v1.0 + v1.1)
 -- Ogni query restituisce UNA riga con il JSON già nella forma del contratto:
 -- il backend può eseguirla e restituire il risultato così com'è.
 --
@@ -48,13 +48,20 @@ WITH par AS (
   JOIN solidale.categoria_prodotto c ON c.id = g.categoria_id
   JOIN par p ON g.punto_id = p.punto AND g.data_rilevazione = p.sett
   WHERE g.kg > 0
+), prev_righe AS (
+  SELECT DISTINCT ON (pr.target)
+         pr.id, pr.target, pr.valore_previsto, pr.modello, pr.generata_il
+  FROM solidale.previsione pr
+  JOIN par p ON pr.punto_id = p.punto AND pr.periodo_inizio = p.sett + 7
+  WHERE pr.categoria_id IS NULL
+    AND pr.target IN ('donato_kg', 'distribuito_kg')
+  ORDER BY pr.target, pr.generata_il DESC, pr.id DESC
 ), prev AS (
   SELECT count(*) AS n,
          max(valore_previsto) FILTER (WHERE target = 'donato_kg')      AS donato_kg,
          max(valore_previsto) FILTER (WHERE target = 'distribuito_kg') AS distribuito_kg,
-         max(modello) AS modello
-  FROM solidale.previsione pr JOIN par p
-    ON pr.punto_id = p.punto AND pr.periodo_inizio = p.sett + 7 AND pr.categoria_id IS NULL
+         (array_agg(modello ORDER BY generata_il DESC, id DESC))[1] AS modello
+  FROM prev_righe
 )
 SELECT json_build_object(
   'punto_id', (SELECT punto FROM par),
@@ -142,7 +149,8 @@ WITH par AS (
   GROUP BY t.id, t.punto_id, t.data, t.fascia, t.ora_inizio, t.ora_fine,
            rt.da_rinforzare, rt.probabilita
 ), per_punto AS (
-  SELECT punto_id, max(probabilita) AS probabilita_massima
+  -- The current schema has no persisted point-level thermometer column.
+  SELECT punto_id, NULL::text AS termometro
   FROM per_turno
   GROUP BY punto_id
 )
@@ -153,12 +161,7 @@ SELECT json_build_object(
       'assegnazioni',  (SELECT count(*) FROM ass WHERE id IS NOT NULL),
       'punti', coalesce((SELECT json_agg(json_build_object(
         'punto_id', punto_id,
-        'termometro', CASE
-          WHEN probabilita_massima IS NULL THEN NULL
-          WHEN probabilita_massima >= 0.30 THEN 'alto'
-          WHEN probabilita_massima >= 0.15 THEN 'medio'
-          ELSE 'basso'
-        END) ORDER BY punto_id) FROM per_punto), '[]'::json)),
+        'termometro', termometro) ORDER BY punto_id) FROM per_punto), '[]'::json)),
   'turni', coalesce((SELECT json_agg(json_build_object(
       'turno_id', turno_id, 'punto_id', punto_id, 'data', data, 'fascia', fascia,
       'ora_inizio', ora_inizio, 'ora_fine', ora_fine,
@@ -205,27 +208,37 @@ RETURNING json_build_object('assegnazione_id', id, 'volontario_id', volontario_i
 -- ---------------------------------------------------------------------
 -- 7. GET /api/impatto?da=AAAA-MM&a=AAAA-MM&punto=
 -- ---------------------------------------------------------------------
-WITH par AS (
+WITH input AS (
   SELECT to_date(coalesce(nullif(:'da', ''), '2025-09'), 'YYYY-MM') AS da,
-         coalesce(to_date(nullif(:'a', ''), 'YYYY-MM'),
-                  (SELECT max(mese) FROM solidale.v_impatto_mensile)) AS a,
-         nullif(:'punto', '') AS punto,
+         to_date(nullif(:'a', ''), 'YYYY-MM') AS a_input,
+         nullif(:'punto', '') AS punto
+), par AS (
+  SELECT i.da,
+         coalesce(i.a_input,
+                  greatest(i.da, coalesce((SELECT max(mese) FROM solidale.v_impatto_mensile), i.da))) AS a,
+         i.punto,
          (SELECT valore FROM solidale.parametro WHERE chiave = 'kg_per_pasto') AS kg_per_pasto
+  FROM input i
 ), mesi AS (
   SELECT generate_series(da, a, interval '1 month')::date AS mese FROM par
 ), imp AS (
   SELECT v.mese, sum(v.kg_recuperati) AS kg_recuperati, sum(v.kg_distribuiti) AS kg_distribuiti,
          sum(v.kg_scartati) AS kg_scartati, sum(v.pasti_equivalenti) AS pasti
-  FROM solidale.v_impatto_mensile v, par p
-  WHERE p.punto IS NULL OR v.punto_id = p.punto
+  FROM solidale.v_impatto_mensile v CROSS JOIN par p
+  WHERE v.mese BETWEEN p.da AND p.a
+    AND (p.punto IS NULL OR v.punto_id = p.punto)
   GROUP BY v.mese
 ), tur AS (
   SELECT date_trunc('month', t.data)::date AS mese,
          count(*) AS assegnazioni,
          count(*) FILTER (WHERE a.stato = 'scoperto') AS scoperte,
          coalesce(sum(a.ore_effettive), 0) AS ore
-  FROM solidale.assegnazione a JOIN solidale.turno t ON t.id = a.turno_id, par p
-  WHERE p.punto IS NULL OR t.punto_id = p.punto
+  FROM solidale.assegnazione a
+  JOIN solidale.turno t ON t.id = a.turno_id
+  CROSS JOIN par p
+  WHERE t.data >= p.da
+    AND t.data < (p.a + interval '1 month')
+    AND (p.punto IS NULL OR t.punto_id = p.punto)
   GROUP BY 1
 ), serie AS (
   SELECT m.mese,
@@ -235,8 +248,31 @@ WITH par AS (
   FROM mesi m LEFT JOIN imp i USING (mese) LEFT JOIN tur tu USING (mese)
 ), ben AS (
   SELECT count(*) AS nuclei, coalesce(sum(n_componenti), 0) AS persone, coalesce(sum(n_minori), 0) AS minori
-  FROM solidale.beneficiario b, par p
+  FROM solidale.beneficiario b CROSS JOIN par p
   WHERE b.stato_scheda = 'attiva' AND (p.punto IS NULL OR b.punto_riferimento_id = p.punto)
+), vol AS (
+  SELECT count(DISTINCT CASE WHEN a.stato = 'sostituito' THEN a.sostituto_id ELSE a.volontario_id END)
+           FILTER (WHERE a.stato IN ('coperto','sostituito')) AS volontari_attivi,
+         count(*) FILTER (WHERE a.stato IN ('coperto','sostituito')) AS turni_coperti,
+         coalesce(sum(a.ore_effettive), 0) AS ore,
+         count(*) FILTER (WHERE a.stato = 'sostituito') AS sostituzioni
+  FROM solidale.assegnazione a JOIN solidale.turno t ON t.id = a.turno_id CROSS JOIN par p
+  WHERE t.data >= p.da AND t.data < (p.a + interval '1 month')
+    AND (p.punto IS NULL OR t.punto_id = p.punto)
+), salva AS (
+  SELECT count(*) AS suggeriti,
+         count(*) FILTER (WHERE ts.stato = 'fatto') AS fatti,
+         coalesce(sum(ts.kg) FILTER (WHERE ts.stato = 'fatto'), 0) AS kg_fatti
+  FROM solidale.trasferimento_suggerito ts CROSS JOIN par p
+  WHERE ts.settimana >= p.da AND ts.settimana < (p.a + interval '1 month')
+    AND (p.punto IS NULL OR ts.da_punto_id = p.punto)
+), voce AS (
+  SELECT m.*, to_char(m.ricevuto_il, 'YYYY-MM') AS mese
+  FROM solidale.messaggio m CROSS JOIN par p
+  WHERE m.fonte IN ('recensione', 'feedback_app') AND m.autore_ruolo = 'beneficiario'
+    AND m.ricevuto_il >= (p.da::timestamp AT TIME ZONE 'Europe/Rome')
+    AND m.ricevuto_il < ((p.a + interval '1 month')::timestamp AT TIME ZONE 'Europe/Rome')
+    AND (p.punto IS NULL OR m.punto_id = p.punto)
 )
 SELECT json_build_object(
   'periodo', (SELECT json_build_object('da', to_char(da, 'YYYY-MM'), 'a', to_char(a, 'YYYY-MM')) FROM par),
@@ -252,18 +288,37 @@ SELECT json_build_object(
       'nuclei_attivi', (SELECT nuclei FROM ben),
       'persone_raggiunte', (SELECT persone FROM ben),
       'minori_raggiunti', (SELECT minori FROM ben)) FROM serie),
-  'mensile', (SELECT json_agg(json_build_object(
+  'mensile', coalesce((SELECT json_agg(json_build_object(
       'mese', to_char(mese, 'YYYY-MM'),
       'kg_recuperati', round(kg_recuperati, 1), 'kg_distribuiti_stimati', round(kg_distribuiti, 1),
       'kg_scartati', round(kg_scartati, 1), 'pasti_equivalenti', pasti::int,
       'ore_volontariato', round(ore, 1),
-      'tasso_scopertura_turni', round(scoperte::numeric / nullif(assegnazioni, 0), 3)) ORDER BY mese) FROM serie),
+      'tasso_scopertura_turni', round(scoperte::numeric / nullif(assegnazioni, 0), 3)) ORDER BY mese) FROM serie), '[]'::json),
+  'volontari', (SELECT json_build_object(
+      'volontari_attivi', volontari_attivi, 'turni_coperti', turni_coperti,
+      'ore_volontariato', round(ore, 1), 'sostituzioni', sostituzioni) FROM vol),
+  'salva_scadenze', (SELECT json_build_object(
+      'trasferimenti_suggeriti', suggeriti, 'trasferimenti_fatti', fatti, 'kg_trasferiti', round(kg_fatti, 1),
+      'riduzione_spreco_stimata', (SELECT valore FROM solidale.parametro WHERE chiave = 'riduzione_spreco_stimata'))
+    FROM salva),
+  'voce_beneficiari', json_build_object(
+      'n_messaggi', (SELECT count(*) FROM voce),
+      'voto_medio', (SELECT round(avg(voto), 1) FROM voce),
+      'sentiment', (SELECT json_build_object(
+          'negativo', count(*) FILTER (WHERE sentiment = 'negativo'),
+          'neutro', count(*) FILTER (WHERE sentiment = 'neutro'),
+          'positivo', count(*) FILTER (WHERE sentiment = 'positivo')) FROM voce),
+      'citazioni', coalesce((SELECT json_agg(json_build_object(
+          'mese', mese, 'punto_id', punto_id, 'voto', voto, 'testo_anonimizzato', testo_anonimizzato))
+        FROM (SELECT * FROM voce WHERE sentiment = 'positivo'
+              ORDER BY sentiment_punteggio DESC NULLS LAST, ricevuto_il DESC LIMIT 3) c), '[]'::json)),
   'ipotesi', json_build_object(
       'kg_per_pasto', (SELECT kg_per_pasto FROM par),
       'note', json_build_array(
         'Le distribuzioni sono stimate con il bilancio di magazzino (giacenza iniziale + donato − scartato − giacenza finale).',
         'Gli scarti sono una stima minima: alcuni punti li registrano meno degli altri.',
-        'I pezzi sono convertiti in kg con un peso medio per categoria.'))
+        'I pezzi sono convertiti in kg con un peso medio per categoria.',
+        'riduzione_spreco_stimata viene dalla simulazione lug-ott 2026 del Salva-scadenze (ipotesi ottimistica), non da una misura.'))
 ) AS risposta;
 
 -- ---------------------------------------------------------------------

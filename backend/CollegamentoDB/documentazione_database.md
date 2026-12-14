@@ -84,3 +84,27 @@ Applicare `../../db/migrazione_rischio_turno.sql` dopo lo schema iniziale. La mi
 `solidale.rischio_assegnazione` viene deprecata ma non eliminata: i risultati storici
 restano disponibili durante la migrazione dei produttori dati. Il backend e le nuove query
 leggono solo `solidale.rischio_turno`.
+
+La migrazione non definisce una colonna o tabella con il termometro/livello del punto:
+`rischio_turno` salva solo la probabilità e `da_rinforzare` per turno. L'API restituisce
+quindi `termometro: null` finché il modello non persiste anche il livello aggregato.
+
+## Schema v1.1 e `GET /api/scadenze`
+
+In `solidale.giacenza` le colonne rilevanti sono `data_rilevazione`, `punto_id`,
+`categoria_id`, `quantita`, `unita`, `kg` e `scadenza_piu_vicina`. La tabella non contiene
+`kg_stimato`: la risposta API deriva il flag da `unita = 'pz'`.
+
+La previsione della settimana successiva usa `solidale.previsione` (`target`, `punto_id`,
+`categoria_id`, `periodo_inizio`, `valore_previsto`, `modello`, `id`, `generata_il`).
+Per il punto e il lunedì successivo, il backend seleziona l'ultima riga disponibile per
+ciascun target, considerando solo le previsioni aggregate (`categoria_id IS NULL`) di
+`donato_kg` e `distribuito_kg`. Lo schema v1.1 non definisce una tabella
+`solidale.previsione_arrivi`.
+
+## Parametri API v0.2.2
+
+Applicare `../../db/migrazione_contratto_v0_2_2.sql` una volta per aggiornare i parametri
+`riduzione_spreco_stimata` in `solidale.parametro`. `/api/impatto` legge le metriche mensili da `solidale.v_impatto_mensile`,
+le ore e la copertura da `solidale.assegnazione` e `solidale.turno`, i trasferimenti da
+`solidale.trasferimento_suggerito` e le citazioni anonimizzate da `solidale.messaggio`.

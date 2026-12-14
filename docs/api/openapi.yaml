@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Buby Solidale – Contratto API
-  version: 0.2.1
+  version: 0.2.2
   description: |
     Contratto tra il team dati (DAI) e il team web (WSA) per l'app "bollettino del lunedì".
 
@@ -26,6 +26,9 @@ info:
 
     Versione 0.2.1: aggiornamento dei ruoli e sostituzione del caricamento Excel con i moduli
     di inserimento diretto di giacenze e scarti.
+
+    Versione 0.2.2: estende `/api/impatto` con i riepiloghi di volontari, Salva-scadenze
+    e messaggi dei beneficiari.
 servers:
   - url: http://localhost:8000
     description: backend in locale
@@ -85,6 +88,7 @@ paths:
         Livelli di urgenza (soglie nella tabella `parametro`):
         `scaduta` = scadenza già passata · `alta` = 0–2 giorni · `media` = 3–7 giorni ·
         `bassa` = oltre 7 giorni · `nessuna` = prodotto senza scadenza.
+        La previsione della settimana successiva usa l'ultima generazione disponibile per target.
       parameters:
         - $ref: '#/components/parameters/PuntoObbligatorio'
         - $ref: '#/components/parameters/Settimana'
@@ -100,8 +104,8 @@ paths:
                 settimana: '2026-10-26'
                 righe:
                   - { categoria_id: 9, categoria: Verdura fresca, kg: 1.7, kg_stimato: false, scadenza_piu_vicina: '2026-10-26', giorni_alla_scadenza: 0, urgenza: alta, richiede_frigo: false }
-                  - { categoria_id: 6, categoria: Latte UHT, kg: 228.0, kg_stimato: true, scadenza_piu_vicina: '2026-10-29', giorni_alla_scadenza: 3, urgenza: media, richiede_frigo: false }
                   - { categoria_id: 12, categoria: Carne e affettati confezionati, kg: 0.1, kg_stimato: false, scadenza_piu_vicina: '2026-10-29', giorni_alla_scadenza: 3, urgenza: media, richiede_frigo: true }
+                  - { categoria_id: 6, categoria: Latte UHT, kg: 228.0, kg_stimato: true, scadenza_piu_vicina: '2026-10-29', giorni_alla_scadenza: 3, urgenza: media, richiede_frigo: false }
                   - { categoria_id: 8, categoria: Biscotti e merendine, kg: 106.1, kg_stimato: false, scadenza_piu_vicina: '2027-01-08', giorni_alla_scadenza: 74, urgenza: bassa, richiede_frigo: false }
                   - { categoria_id: 14, categoria: Igiene personale, kg: 66.5, kg_stimato: true, scadenza_piu_vicina: null, giorni_alla_scadenza: null, urgenza: nessuna, richiede_frigo: false }
                 totali: { kg_in_giacenza: 402.4, kg_urgenza_alta: 1.7, kg_scaduti: 0.0 }
@@ -158,8 +162,8 @@ paths:
       description: |
         I dati di rischio sono associati al turno, non ai singoli volontari. Se non è ancora presente
         una stima in `solidale.rischio_turno`, `da_rinforzare` e `probabilita_scoperto` sono null.
-        Il termometro settimanale di ciascun punto usa la probabilità massima fra i suoi turni:
-        `alto` ≥ 0,30 · `medio` ≥ 0,15 e < 0,30 · `basso` < 0,15; è null se non esistono stime.
+        Il termometro è previsto a livello di punto, ma lo schema attuale non ha una colonna che lo
+        persista; perciò `termometro` è null finché il modello non salva questo valore nel database.
       parameters:
         - $ref: '#/components/parameters/PuntoFacoltativo'
         - $ref: '#/components/parameters/Settimana'
@@ -176,8 +180,8 @@ paths:
                   turni: 22
                   assegnazioni: 79
                   punti:
-                    - { punto_id: PR01, termometro: medio }
-                    - { punto_id: PR03, termometro: alto }
+                    - { punto_id: PR01, termometro: null }
+                    - { punto_id: PR03, termometro: null }
                 turni:
                   - turno_id: 1702
                     punto_id: PR03
@@ -302,12 +306,29 @@ paths:
                 mensile:
                   - { mese: '2025-09', kg_recuperati: 6950.0, kg_distribuiti_stimati: 6400.0, kg_scartati: 230.0, pasti_equivalenti: 11400, ore_volontariato: 1120.0, tasso_scopertura_turni: 0.08 }
                   - { mese: '2025-10', kg_recuperati: 7210.0, kg_distribuiti_stimati: 6720.0, kg_scartati: 245.0, pasti_equivalenti: 11980, ore_volontariato: 1150.0, tasso_scopertura_turni: 0.07 }
+                volontari:
+                  volontari_attivi: 45
+                  turni_coperti: 3480
+                  ore_volontariato: 15880.0
+                  sostituzioni: 212
+                salva_scadenze:
+                  trasferimenti_suggeriti: 115
+                  trasferimenti_fatti: 74
+                  kg_trasferiti: 980.5
+                  riduzione_spreco_stimata: 0.199
+                voce_beneficiari:
+                  n_messaggi: 27
+                  voto_medio: 3.9
+                  sentiment: { negativo: 6, neutro: 5, positivo: 16 }
+                  citazioni:
+                    - { mese: '2026-10', punto_id: PR03, voto: 5, testo_anonimizzato: "Grazie a tutti i volontari, sempre disponibili e gentili." }
                 ipotesi:
                   kg_per_pasto: 0.5
                   note:
                     - "Le distribuzioni sono stimate con il bilancio di magazzino (giacenza iniziale + donato − scartato − giacenza finale)."
                     - "Gli scarti sono una stima minima: alcuni punti li registrano meno degli altri."
                     - "I pezzi sono convertiti in kg con un peso medio per categoria."
+                    - "riduzione_spreco_stimata viene dalla simulazione lug–ott 2026 del Salva-scadenze (ipotesi ottimistica), non da una misura."
         '400': { $ref: '#/components/responses/RichiestaNonValida' }
 
   /api/messaggi:
@@ -696,13 +717,13 @@ components:
 
     Scadenze:
       type: object
-      required: [punto_id, settimana, righe, totali]
+      required: [punto_id, settimana, righe, totali, previsione_settimana_successiva]
       properties:
         punto_id: { $ref: '#/components/schemas/PuntoId' }
         settimana: { type: string, format: date }
         righe:
           type: array
-          description: (giacenza + categoria_prodotto) ordinate per giorni_alla_scadenza, null in fondo
+          description: (giacenza + categoria_prodotto) ordinate per giorni_alla_scadenza, null in fondo; a parità, per categoria
           items:
             type: object
             required: [categoria_id, categoria, kg, kg_stimato, scadenza_piu_vicina, giorni_alla_scadenza, urgenza, richiede_frigo]
@@ -725,11 +746,12 @@ components:
         previsione_settimana_successiva:
           type: object
           nullable: true
-          description: (previsione) null se il modello non ha ancora scritto la previsione
+          description: null se non esistono previsioni; i singoli target possono essere null se assenti nell'ultima generazione.
+          required: [donato_kg, distribuito_kg, modello]
           properties:
-            donato_kg: { type: number }
-            distribuito_kg: { type: number }
-            modello: { type: string }
+            donato_kg: { type: number, nullable: true }
+            distribuito_kg: { type: number, nullable: true }
+            modello: { type: string, nullable: true }
 
     Trasferimenti:
       type: object
@@ -805,7 +827,7 @@ components:
                 required: [punto_id, termometro]
                 properties:
                   punto_id: { $ref: '#/components/schemas/PuntoId' }
-                  termometro: { type: string, nullable: true, enum: [basso, medio, alto, null], description: "Classificato sulla probabilità massima dei turni del punto; null se non ci sono stime" }
+                  termometro: { type: string, nullable: true, enum: [basso, medio, alto, null], description: "Valore persistito dal modello per il punto; null se la colonna non esiste o il modello non ha prodotto una stima" }
         turni:
           type: array
           description: (turno + rischio_turno + assegnazioni)
@@ -849,7 +871,7 @@ components:
 
     Impatto:
       type: object
-      required: [periodo, punto_id, totali, mensile, ipotesi]
+      required: [periodo, punto_id, totali, mensile, volontari, salva_scadenze, voce_beneficiari, ipotesi]
       properties:
         periodo:
           type: object
@@ -884,6 +906,49 @@ components:
               pasti_equivalenti: { type: integer }
               ore_volontariato: { type: number }
               tasso_scopertura_turni: { type: number, nullable: true }
+        volontari:
+          type: object
+          description: Il lavoro dei volontari nel periodo (assegnazione + turno), senza valori in euro
+          required: [volontari_attivi, turni_coperti, ore_volontariato, sostituzioni]
+          properties:
+            volontari_attivi: { type: integer }
+            turni_coperti: { type: integer }
+            ore_volontariato: { type: number }
+            sostituzioni: { type: integer }
+        salva_scadenze:
+          type: object
+          description: Effetto dello strumento Salva-scadenze nel periodo
+          required: [trasferimenti_suggeriti, trasferimenti_fatti, kg_trasferiti, riduzione_spreco_stimata]
+          properties:
+            trasferimenti_suggeriti: { type: integer }
+            trasferimenti_fatti: { type: integer }
+            kg_trasferiti: { type: number }
+            riduzione_spreco_stimata: { type: number, nullable: true }
+        voce_beneficiari:
+          type: object
+          description: Riepilogo anonimizzato di recensioni e feedback dei beneficiari
+          required: [n_messaggi, voto_medio, sentiment, citazioni]
+          properties:
+            n_messaggi: { type: integer }
+            voto_medio: { type: number, nullable: true, minimum: 1, maximum: 5 }
+            sentiment:
+              type: object
+              required: [negativo, neutro, positivo]
+              properties:
+                negativo: { type: integer }
+                neutro: { type: integer }
+                positivo: { type: integer }
+            citazioni:
+              type: array
+              maxItems: 3
+              items:
+                type: object
+                required: [mese, punto_id, voto, testo_anonimizzato]
+                properties:
+                  mese: { type: string, example: '2026-10' }
+                  punto_id: { type: string, nullable: true }
+                  voto: { type: integer, nullable: true }
+                  testo_anonimizzato: { type: string }
         ipotesi:
           type: object
           description: Da mostrare come nota sotto i numeri
