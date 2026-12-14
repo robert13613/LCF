@@ -397,7 +397,7 @@ SELECT json_build_object(
               'kg_urgenza_alta', round(coalesce(sum(kg) FILTER (WHERE urgenza = 'alta'), 0), 1),
               'kg_scaduti', round(coalesce(sum(kg) FILTER (WHERE urgenza = 'scaduta'), 0), 1))
             FROM righe),
-  'previsione_settimana_successiva', (SELECT CASE WHEN n = 0 THEN NULL ELSE json_build_object(
+  'previsione_arrivi', (SELECT CASE WHEN n = 0 THEN NULL ELSE json_build_object(
               'donato_kg', donato_kg, 'distribuito_kg', distribuito_kg, 'modello', modello) END FROM prev)
 ) AS risposta;
 """
