@@ -14,7 +14,8 @@ app = FastAPI(title="Buby Solidale – API", version="0.2.3")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["http://localhost:5173"],
+    allow_origin_regex=r"https://.*\.azurecontainerapps\.io",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -59,7 +60,7 @@ def health():
 app.include_router(login_router)
 app.include_router(server_web_router, dependencies=[Depends(get_current_user)])
 # Area volontario, rinforzi e donazioni: ogni endpoint controlla da sé token e ruolo
-app.include_router(area_utenti_router)
+app.include_router(area_utenti_router, dependencies=[Depends(get_current_user)])
 
 if __name__ == "__main__":
     host = os.getenv("HOST", "0.0.0.0")
