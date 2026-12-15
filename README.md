@@ -42,6 +42,7 @@ psql "$DATABASE_URL" -f docs/schema/buby_solidale_schema_v1.1.sql
 psql "$DATABASE_URL" -f db/migrazione_rischio_turno.sql
 psql "$DATABASE_URL" -f db/migrazione_contratto_v0_2_2.sql
 psql "$DATABASE_URL" -f db/migrazione_contratto_v0_2_3.sql
+psql "$DATABASE_URL" -f db/migrazione_contratto_v0_2_4.sql
 ```
 
 Sul database Supabase già in uso **non** si rilancia lo schema: si lanciano solo le migrazioni che mancano
@@ -57,10 +58,9 @@ cd backend
 python -m venv venv
 source venv/bin/activate            # su Windows: venv\Scripts\activate
 pip install -r requirements.txt
-cp CollegamentoDB/.env.example CollegamentoDB/.env
 ```
 
-Compilare `backend/CollegamentoDB/.env`:
+Creare il file `backend/CollegamentoDB/.env` (escluso da git, non va mai caricato) con queste variabili:
 
 | Variabile | Cosa mettere |
 |---|---|
@@ -91,6 +91,9 @@ VALUES ('volontario@esempio.it', '<hash>', 'volontario', 'V008');
 `soggetto_id` è il codice della persona nei dati: `V..` per un volontario, `D..` per un donatore,
 vuoto per admin e operatori.
 
+Gli account della demo (admin, operatrice, V008, V022, D001) si creano con
+`python -m login.crea_utenti_demo`, che chiede la password da tastiera e salva solo l'hash.
+
 ### 3. Frontend
 
 ```bash
@@ -119,8 +122,20 @@ Dopo il caricamento delle giacenze del lunedì, dalla cartella `backend/`:
 python -m modelli.passo_settimanale --settimana 2026-07-13
 ```
 
-Scrive le previsioni degli arrivi, il rischio dei turni, chi attivare e i trasferimenti Salva-scadenze per
-quella settimana. Dettagli in `backend/modelli/README.md`.
+Scrive le previsioni degli arrivi, il rischio dei turni, chi attivare, i sostituti per ogni assegnazione e
+i trasferimenti Salva-scadenze per quella settimana. Dettagli in `backend/modelli/README.md`.
+
+**Demo su una settimana passata.** Con `DATA_RIFERIMENTO=2026-07-13` nel `.env` l'app vive quel lunedì.
+Dalla cartella `backend/`:
+
+```bash
+python -m modelli.demo prepara --settimana 2026-07-13   # turni da quel lunedì in poi tornano "pianificato"
+python -m modelli.demo azzera                           # dopo ogni prova: toglie quello fatto in diretta
+python -m modelli.demo ripristina                       # dopo la demo: database com'era prima
+```
+
+`prepara` salva l'esito reale dei turni nello schema `demo` e lancia il passo settimanale; lo storico prima
+del lunedì non viene toccato.
 
 ### 6. Test
 
