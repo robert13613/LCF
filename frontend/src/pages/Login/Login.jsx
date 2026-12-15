@@ -22,9 +22,11 @@ export default function Login() {
 
     try {
       const data = await login(email, password);
-      const ruolo = (data.user?.ruolo || '').toLowerCase();
+      const ruolo = String(data.user?.ruolo || '').trim().toLowerCase();
       if (ruolo === 'admin') {
         navigate('/scadenze', { replace: true });
+      } else if (ruolo === 'volontario') {
+        navigate('/miei-turni', { replace: true });
       } else {
         navigate('/home', { replace: true });
       }

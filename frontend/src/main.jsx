@@ -12,6 +12,7 @@ import Login from './pages/Login/Login.jsx';
 import Home from './pages/Home/Home.jsx';
 import Scadenze from './pages/Scadenze/Scadenze.jsx';
 import Impatto from './pages/Impatto/Impatto.jsx';
+import MieiTurni from './pages/MieiTurni/MieiTurni.jsx';
 import './styles/index.css';
 
 function AppWithAuth() {
@@ -22,22 +23,36 @@ function AppWithAuth() {
   // Se già autenticato e si atterra su /, redirect per ruolo
   if (token && user) {
     const ruolo = (user.ruolo || '').toLowerCase();
+    if (ruolo === 'volontario') {
+      return <Navigate to="/miei-turni" replace />;
+    }
     if (ruolo === 'admin') {
       return <Navigate to="/scadenze" replace />;
     }
     return <Navigate to="/home" replace />;
   }
 
-  return <Login />;
+  return <Navigate to="/login" replace />;
 }
 
 const router = createBrowserRouter([
   { path: '/', element: <AppWithAuth /> },
+  { path: '/login', element: <Login /> },
   {
     path: '/home',
     element: (
       <ProtectedRoute>
         <Home />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/miei-turni',
+    element: (
+      <ProtectedRoute allowedRoles={['volontario']}>
+        <RoleLayout>
+          <MieiTurni />
+        </RoleLayout>
       </ProtectedRoute>
     ),
   },

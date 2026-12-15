@@ -52,7 +52,7 @@ export async function apiFetch(path, options = {}) {
     let message = "Errore nella chiamata API";
     try {
       const errBody = await response.json();
-      message = errBody.detail || errBody.messaggio || message;
+      message = errBody.errore?.messaggio || errBody.detail || errBody.messaggio || message;
     } catch {
       // Il backend non ha restituito JSON valido
     }
