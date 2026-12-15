@@ -1,0 +1,283 @@
+.impatto-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  background-color: #fbf9f2;
+  color: #000000;
+  font-family: 'Poppins', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  padding: 1.5rem;
+  min-height: 100vh;
+}
+
+.fallback-banner {
+  background-color: #fff3cd;
+  border: 1px solid #ffeeba;
+  color: #856404;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.impatto-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  background: #ffffff;
+  padding: 1rem;
+  border-radius: 8px;
+  border: 1px solid #dddddd;
+}
+
+.toolbar-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #555555;
+  margin-bottom: 0.25rem;
+  display: block;
+}
+
+.toolbar-input,
+.toolbar-select {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #cccccc;
+  border-radius: 6px;
+  font-size: 0.95rem;
+  font-family: inherit;
+  min-width: 150px;
+}
+
+.impatto-section {
+  background: #ffffff;
+  border-radius: 8px;
+  border: 1px solid #dddddd;
+  overflow: hidden;
+}
+
+.section-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #2e7d32;
+  margin: 0;
+  padding: 1rem 1rem 0.75rem 1rem;
+  border-bottom: 1px solid #eeeeee;
+}
+
+/* Blocco KPI */
+.kpi-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.kpi-card {
+  flex: 1;
+  min-width: 120px;
+  background: #fbf9f2;
+  border: 1px solid #dddddd;
+  border-radius: 8px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.kpi-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #666666;
+  text-transform: uppercase;
+}
+
+.kpi-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #000000;
+}
+
+/* Andamento mensile - grafico a barre CSS puro */
+.chart-container {
+  padding: 1rem;
+  overflow-x: auto;
+}
+
+.bar-chart {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+  align-items: flex-end;
+  padding-bottom: 1rem;
+}
+
+.bar-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 0 0 auto;
+  width: 60px;
+}
+
+.bar {
+  width: 100%;
+  background-color: #2e7d32;
+  border-radius: 4px 4px 0 0;
+  transition: height 0.3s ease;
+}
+
+.bar-label {
+  font-size: 0.75rem;
+  color: #555555;
+  text-align: center;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bar-value {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #000000;
+}
+
+/* Volontari e Salva-scadenze */
+.metrics-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.metric-card {
+  flex: 1;
+  min-width: 120px;
+  background: #fbf9f2;
+  border: 1px solid #dddddd;
+  border-radius: 8px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.metric-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #666666;
+  text-transform: uppercase;
+}
+
+.metric-value {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #000000;
+}
+
+/* Voce dei beneficiari */
+.voce-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.voce-stat {
+  flex: 1;
+  min-width: 140px;
+  background: #fbf9f2;
+  border: 1px solid #dddddd;
+  border-radius: 8px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.voce-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #666666;
+  text-transform: uppercase;
+}
+
+.voce-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #000000;
+}
+
+.sentiment-bars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.sentiment-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: #333333;
+}
+
+.sentiment-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.citazioni {
+  padding: 1rem;
+}
+
+.citazione-card {
+  background: #fbf9f2;
+  border: 1px solid #dddddd;
+  border-radius: 8px;
+  padding: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.citazione-testo {
+  font-style: italic;
+  color: #333333;
+  margin: 0 0 0.5rem 0;
+}
+
+.citazione-fonte {
+  font-size: 0.8rem;
+  color: #666666;
+}
+
+@media (max-width: 640px) {
+  .impatto-page {
+    padding: 1rem;
+  }
+
+  .impatto-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .toolbar-input,
+  .toolbar-select {
+    min-width: auto;
+    width: 100%;
+  }
+
+  .bar-chart {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .bar-group {
+    width: 80px;
+  }
+}
