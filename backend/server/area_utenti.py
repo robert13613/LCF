@@ -1,11 +1,12 @@
-"""Contratto API v0.2.3 – le richieste del committente che riguardano volontari e donatori.
+"""Contratto API v0.2.3/v0.2.4 – le richieste del committente che riguardano volontari, donatori e operatori.
 
 - Area volontario: GET /api/miei-turni, POST /api/turni/{turno_id}/adesione,
   POST /api/assegnazioni/{assegnazione_id}/assenza
 - Chi attivare per un turno da rinforzare: GET /api/turni/{turno_id}/rinforzi
 - Donazioni: POST /api/donazioni (anche il donatore), GET /api/donazioni,
   PATCH /api/donazioni/{donazione_id}
-- calcola_equilibrio(): quota equa e copertura per /api/scadenze e /api/trasferimenti
+- Salva-scadenze: PATCH /api/trasferimenti/{trasferimento_id} (v0.2.4: Organizza, fatto, ignorato)
+- calcola_equilibrio(): quota equa, copertura e forbice per /api/trasferimenti
 
 Le query sono le stesse di docs/api/query_contratto.sql (sezioni 9, 15–20).
 Il volontario e il donatore agiscono sempre per sé stessi: il codice viene dal token (soggetto_id).
@@ -86,13 +87,15 @@ def calcola_equilibrio(db: Session, settimana: date) -> List[dict]:
     """Per ogni punto: kg previsti, persone servite, quota equa e copertura (dalla più bassa).
 
     quota_equa_kg = kg previsti nella rete × persone del punto ÷ persone della rete (punti con previsione).
+    intervallo_basso / intervallo_alto = forbice 10–90% della previsione del punto (contratto v0.2.4).
     """
     righe = db.execute(text("""
         WITH eq AS (
-          SELECT pt.id AS punto_id, pr.valore_previsto AS kg_previsti, coalesce(b.persone, 0) AS persone
+          SELECT pt.id AS punto_id, pr.valore_previsto AS kg_previsti, pr.intervallo_basso, pr.intervallo_alto,
+                 coalesce(b.persone, 0) AS persone
           FROM solidale.punto_ritiro pt
           LEFT JOIN LATERAL (
-            SELECT x.valore_previsto FROM solidale.previsione x
+            SELECT x.valore_previsto, x.intervallo_basso, x.intervallo_alto FROM solidale.previsione x
             WHERE x.punto_id = pt.id AND x.periodo_inizio = :sett
               AND x.target = 'donato_kg' AND x.categoria_id IS NULL
             ORDER BY x.generata_il DESC LIMIT 1) pr ON true
@@ -101,7 +104,7 @@ def calcola_equilibrio(db: Session, settimana: date) -> List[dict]:
             FROM solidale.beneficiario WHERE stato_scheda = 'attiva'
             GROUP BY punto_riferimento_id) b ON b.punto_riferimento_id = pt.id
         )
-        SELECT punto_id, kg_previsti, persone,
+        SELECT punto_id, kg_previsti, intervallo_basso, intervallo_alto, persone,
                CASE WHEN kg_previsti IS NOT NULL THEN
                  sum(kg_previsti) OVER () * persone
                    / nullif(sum(persone) FILTER (WHERE kg_previsti IS NOT NULL) OVER (), 0) END AS quota
@@ -112,7 +115,10 @@ def calcola_equilibrio(db: Session, settimana: date) -> List[dict]:
         quota = float(r["quota"]) if r["quota"] is not None else None
         kg = float(r["kg_previsti"]) if r["kg_previsti"] is not None else None
         copertura = round(kg / quota, 2) if kg is not None and quota else None
+        lo, hi = r["intervallo_basso"], r["intervallo_alto"]
         out.append({"punto_id": r["punto_id"], "kg_previsti": round(kg, 1) if kg is not None else None,
+                    "intervallo_basso": round(float(lo), 1) if lo is not None else None,
+                    "intervallo_alto": round(float(hi), 1) if hi is not None else None,
                     "persone_servite": int(r["persone"]),
                     "quota_equa_kg": round(quota, 1) if quota is not None else None,
                     "copertura": copertura})
@@ -132,11 +138,18 @@ def leggi_rinforzi(turno_id: int = Path(..., ge=1), db: Session = Depends(get_db
     if turno is None:
         raise ApiError(404, "non_trovato", f"Il turno {turno_id} non esiste.")
     righe = db.execute(text("""
-        SELECT r.posizione, r.volontario_id, ar.nome_o_ragione_sociale AS nome, r.punteggio, r.motivi
+        SELECT row_number() OVER (ORDER BY r.posizione) AS posizione, r.volontario_id,
+               ar.nome_o_ragione_sociale AS nome, r.punteggio, r.motivi
         FROM solidale.rinforzo_suggerito r
         LEFT JOIN riservato.anagrafica_riservata ar ON ar.soggetto_id = r.volontario_id
-        WHERE r.turno_id = :t ORDER BY r.posizione
-    """), {"t": turno_id}).mappings().all()
+        WHERE r.turno_id = :t
+          -- chi nel frattempo è già in turno nella stessa data e fascia (es. dopo "Ci sono") non va più proposto
+          AND NOT EXISTS (
+              SELECT 1 FROM solidale.assegnazione x JOIN solidale.turno tx ON tx.id = x.turno_id
+              WHERE x.volontario_id = r.volontario_id AND x.stato <> 'scoperto'
+                AND tx.data = :data AND tx.fascia = :fascia)
+        ORDER BY r.posizione
+    """), {"t": turno_id, "data": turno["data"], "fascia": turno["fascia"]}).mappings().all()
     return {
         "turno": _turno_json(turno),
         "probabilita_scoperto": round(float(turno["probabilita"]), 3) if turno["probabilita"] is not None else None,
@@ -406,3 +419,37 @@ def aggiorna_stato_donazione(body: AggiornamentoStatoDonazione,
     """), {"id": donazione_id, "stato": body.stato, "uid": utente["id"], "nota": togli_dati_personali(body.nota)})
     db.commit()
     return _donazioni_json(db, "d.id = :id", {"id": donazione_id})[0]
+
+
+# ---------------------------------------------------------------------------
+# Salva-scadenze: l'operatore gestisce un trasferimento suggerito (contratto v0.2.4)
+# ---------------------------------------------------------------------------
+class AggiornamentoStatoTrasferimento(BaseModel):
+    stato: Literal["avvisato", "fatto", "ignorato"]
+
+
+PASSAGGI_TRASFERIMENTO = {
+    "suggerito": {"avvisato", "fatto", "ignorato"},
+    "avvisato": {"fatto", "ignorato"},
+}
+
+
+@api.patch("/trasferimenti/{trasferimento_id}", tags=["Scadenze"])
+def aggiorna_stato_trasferimento(body: AggiornamentoStatoTrasferimento,
+                                 trasferimento_id: int = Path(..., ge=1), db: Session = Depends(get_db),
+                                 utente: dict = Depends(richiedi_ruolo(*RUOLI_OPERATORE))):
+    """Organizza (avvisato), fatto o ignorato. I trasferimenti fatti entrano nei kg salvati di /api/impatto
+    e il passo settimanale non li cancella quando viene rilanciato."""
+    attuale = db.execute(text("SELECT stato::text FROM solidale.trasferimento_suggerito WHERE id = :id"),
+                         {"id": trasferimento_id}).scalar()
+    if attuale is None:
+        raise ApiError(404, "non_trovato", f"Il trasferimento {trasferimento_id} non esiste.")
+    if body.stato not in PASSAGGI_TRASFERIMENTO.get(attuale, set()):
+        raise ApiError(409, "passaggio_non_ammesso",
+                       f"Il trasferimento {trasferimento_id} è {attuale}: non può diventare {body.stato}.")
+    db.execute(text("""
+        UPDATE solidale.trasferimento_suggerito SET stato = CAST(:stato AS solidale.stato_trasferimento)
+        WHERE id = :id
+    """), {"id": trasferimento_id, "stato": body.stato})
+    db.commit()
+    return {"id": trasferimento_id, "stato": body.stato}

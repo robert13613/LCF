@@ -3,7 +3,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from features import (
+from modelli.features import (
     VARIABILI_ARRIVI,
     VARIABILI_TURNI,
     costruisci_variabili_arrivi,
@@ -13,7 +13,7 @@ from features import (
 DIR_MODELLI = Path(__file__).resolve().parent
 
 
-def _livello_rischio(prob: float, soglia_medio: float = 0.25, soglia_alto: float = 0.40) -> str:
+def _livello_rischio(prob: float, soglia_medio: float = 0.25, soglia_alto: float = 0.35) -> str:
     if prob >= soglia_alto:
         return "alto"
     if prob >= soglia_medio:
@@ -70,7 +70,7 @@ def rischio_turni(
     artefatto = joblib.load(path_modello)
     modello = artefatto["modello"]
     s_medio = artefatto.get("soglia_medio", 0.25)
-    s_alto = artefatto.get("soglia_alto", 0.40)
+    s_alto = artefatto.get("soglia_alto", 0.35)
 
     feat = costruisci_variabili_turni(
         assegnazioni_storiche=assegnazioni_storiche,

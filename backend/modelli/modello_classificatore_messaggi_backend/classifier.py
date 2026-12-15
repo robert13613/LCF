@@ -6,9 +6,10 @@ from typing import TypedDict
 
 import joblib
 import numpy as np
-from sentence_transformers import SentenceTransformer
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_WEIGHTS_PATH = Path(__file__).resolve().parent / "classifier_weights.joblib"
 
 
 class ClassificationResult(TypedDict):
@@ -18,14 +19,13 @@ class ClassificationResult(TypedDict):
 
 class MessageClassifierService:
     """
-    Servizio di classificazione messaggi per il Backend.
+    Servizio di classificazione messaggi (TF-IDF + Logistic Regression) per il Backend.
     Da istanziare UNA SOLA VOLTA all'avvio dell'applicazione.
     """
 
     def __init__(
         self,
-        weights_path: str | Path = "artifacts/classifier_weights.joblib",
-        device: str = "cpu",
+        weights_path: str | Path = DEFAULT_WEIGHTS_PATH,
     ) -> None:
         weights_file = Path(weights_path)
         if not weights_file.exists():
@@ -34,12 +34,10 @@ class MessageClassifierService:
                 "Esegui prima 'python train_classifier.py' per generarlo."
             )
 
+        logger.info("Caricamento modello TF-IDF da '%s'...", weights_file)
         artifact = joblib.load(weights_file)
-        self.model_name: str = artifact["model_name"]
-        self.clf = artifact["clf"]
-
-        logger.info("Caricamento SentenceTransformer '%s' su %s...", self.model_name, device)
-        self.embedder = SentenceTransformer(self.model_name, device=device)
+        self.pipeline = artifact["pipeline"]
+        self.classes: list[str] = [str(c) for c in self.pipeline.classes_]
 
     def predict_one(self, text: str) -> ClassificationResult:
         """Classifica un singolo messaggio restituendo categoria_predetta e confidenza [0..1]."""
@@ -57,19 +55,13 @@ class MessageClassifierService:
 
         predictions_map: dict[int, ClassificationResult] = {}
         if valid_texts:
-            embeddings = self.embedder.encode(
-                valid_texts,
-                normalize_embeddings=True,
-                show_progress_bar=False,
-                convert_to_numpy=True,
-            )
-            probabilities = self.clf.predict_proba(embeddings)
+            probabilities = self.pipeline.predict_proba(valid_texts)
             best_class_indices = np.argmax(probabilities, axis=1)
 
             for batch_pos, original_idx in enumerate(valid_indices):
                 class_idx = int(best_class_indices[batch_pos])
                 predictions_map[original_idx] = {
-                    "categoria_predetta": str(self.clf.classes_[class_idx]),
+                    "categoria_predetta": self.classes[class_idx],
                     "confidenza": round(float(probabilities[batch_pos, class_idx]), 4),
                 }
 
@@ -83,15 +75,13 @@ class MessageClassifierService:
 
 
 if __name__ == "__main__":
-    # Test rapido da VS Code (eseguire dopo train_classifier.py)
-    default_weights = Path("artifacts/classifier_weights.joblib")
-    if not default_weights.exists():
+    if not DEFAULT_WEIGHTS_PATH.exists():
         print(
-            "Pesi non ancora presenti. Esegui prima:\n"
+            f"Pesi non ancora presenti in '{DEFAULT_WEIGHTS_PATH}'. Esegui prima:\n"
             "  python train_classifier.py --docx comunicazioni_e_note_storico_4_anni.docx"
         )
     else:
-        service = MessageClassifierService(default_weights)
+        service = MessageClassifierService()
         esempi = [
             "Abbiamo 80 kg di yogurt e formaggi freschi in eccedenza da donare giovedì.",
             "Oggi ho la febbre e non riesco a coprire il turno del mattino a Collegno.",

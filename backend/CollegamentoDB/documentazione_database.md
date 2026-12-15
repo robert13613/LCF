@@ -18,8 +18,12 @@ DB_PASSWORD=tua_password_sicura
 DB_HOST=localhost
 DB_PORT=5432
 DB_NAME=buby_solidale_db
+JWT_SECRET=stringa_casuale_di_almeno_32_caratteri
 ```
-*(Nota: Assicurati che il file `.env` sia sempre inserito nel `.gitignore` per evitare di esporre dati sensibili su GitHub).*
+`JWT_SECRET` serve al login ed è obbligatoria; le variabili facoltative (`JWT_EXPIRE_MINUTES`, `DATA_RIFERIMENTO`)
+sono nella tabella del `README.md` principale, sezione "2. Backend".
+
+*(Nota: il file `.env` è escluso da git e non va mai caricato su GitHub né mandato in chat).*
 
 ---
 
