@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Buby Solidale – Contratto API
-  version: 0.2.3
+  version: 0.2.4
   description: |
     Contratto tra il team dati (DAI) e il team web (WSA) per l'app "bollettino del lunedì".
 
@@ -60,6 +60,12 @@ info:
       `GET /api/donazioni`, `PATCH /api/donazioni/{donazione_id}` per l'operatore;
     - ruoli per operazione; tolta la percentuale di presenza dai motivi dei sostituti (nessuna etichetta sui volontari).
     Migrazione: `db/migrazione_contratto_v0_2_3.sql`.
+
+    Versione 0.2.4 (per la demo del 18/12):
+    - Previsione arrivi dell'admin: `intervallo_basso` e `intervallo_alto` (forbice 10–90%) in ogni riga di
+      `equilibrio_punti` di `/api/trasferimenti`;
+    - Salva-scadenze: `PATCH /api/trasferimenti/{trasferimento_id}` (Organizza, fatto, ignorato).
+    Migrazione: `db/migrazione_contratto_v0_2_4.sql` (codici delle donazioni create dall'app da DON-50001).
 servers:
   - url: http://localhost:8000
     description: backend in locale
@@ -250,10 +256,50 @@ paths:
                       - { volontario_id: V027, nome: null }
                     stato: suggerito
                 equilibrio_punti:
-                  - { punto_id: PR04, kg_previsti: 102.7, persone_servite: 166, quota_equa_kg: 162.0, copertura: 0.63 }
-                  - { punto_id: PR01, kg_previsti: 300.3, persone_servite: 247, quota_equa_kg: 241.0, copertura: 1.25 }
-                  - { punto_id: PR07, kg_previsti: 113.8, persone_servite: 69, quota_equa_kg: 67.3, copertura: 1.69 }
+                  - { punto_id: PR04, kg_previsti: 102.7, intervallo_basso: 38.3, intervallo_alto: 237.2, persone_servite: 166, quota_equa_kg: 162.0, copertura: 0.63 }
+                  - { punto_id: PR01, kg_previsti: 300.3, intervallo_basso: 94.5, intervallo_alto: 585.3, persone_servite: 247, quota_equa_kg: 241.0, copertura: 1.25 }
+                  - { punto_id: PR07, kg_previsti: 113.8, intervallo_basso: 37.2, intervallo_alto: 230.3, persone_servite: 69, quota_equa_kg: 67.3, copertura: 1.69 }
         '400': { $ref: '#/components/responses/RichiestaNonValida' }
+
+  /api/trasferimenti/{trasferimento_id}:
+    patch:
+      tags: [Scadenze]
+      operationId: aggiornaStatoTrasferimento
+      summary: Organizza, chiude o scarta un trasferimento Salva-scadenze
+      description: |
+        (trasferimento_suggerito, aggiunta in v0.2.4) Il tasto "Organizza" porta il trasferimento ad `avvisato`.
+        Passaggi ammessi: suggerito → avvisato | fatto | ignorato · avvisato → fatto | ignorato.
+        I trasferimenti `fatto` entrano nei kg salvati di `/api/impatto`; rilanciando il passo settimanale
+        restano (vengono rifatti solo quelli ancora `suggerito`).
+
+        **Ruoli:** admin, operatore.
+      parameters:
+        - name: trasferimento_id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1, example: 104 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AggiornamentoStatoTrasferimento'
+            example: { stato: avvisato }
+      responses:
+        '200':
+          description: Trasferimento aggiornato
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrasferimentoAggiornato'
+              example: { id: 104, stato: avvisato }
+        '404': { $ref: '#/components/responses/NonTrovato' }
+        '409':
+          description: Passaggio di stato non ammesso
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Errore' }
+              example: { errore: { codice: passaggio_non_ammesso, messaggio: "Il trasferimento 104 è fatto: non può diventare avvisato." } }
 
   /api/turni:
     get:
@@ -1247,10 +1293,12 @@ components:
 
     EquilibrioPunto:
       type: object
-      required: [punto_id, kg_previsti, persone_servite, quota_equa_kg, copertura]
+      required: [punto_id, kg_previsti, intervallo_basso, intervallo_alto, persone_servite, quota_equa_kg, copertura]
       properties:
         punto_id: { $ref: '#/components/schemas/PuntoId' }
         kg_previsti: { type: number, nullable: true, description: "(previsione, target donato_kg) null se manca la previsione" }
+        intervallo_basso: { type: number, nullable: true, description: "(previsione, aggiunta in v0.2.4) quantile 10%: 1 settimana su 10 arriva meno di così" }
+        intervallo_alto: { type: number, nullable: true, description: "(previsione, aggiunta in v0.2.4) quantile 90%: 1 settimana su 10 arriva più di così" }
         persone_servite: { type: integer }
         quota_equa_kg: { type: number, nullable: true }
         copertura: { type: number, nullable: true, description: "Sotto 1 il punto riceve meno della sua parte, sopra 1 di più" }
@@ -1798,6 +1846,19 @@ components:
         donazioni:
           type: array
           items: { $ref: '#/components/schemas/Donazione' }
+
+    AggiornamentoStatoTrasferimento:
+      type: object
+      required: [stato]
+      properties:
+        stato: { type: string, enum: [avvisato, fatto, ignorato], description: "avvisato = Organizza" }
+
+    TrasferimentoAggiornato:
+      type: object
+      required: [id, stato]
+      properties:
+        id: { type: integer }
+        stato: { type: string, enum: [suggerito, avvisato, fatto, ignorato] }
 
     AggiornamentoStatoDonazione:
       type: object
