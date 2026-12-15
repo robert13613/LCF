@@ -4,6 +4,7 @@ Ordine dei passi (tutti con i soli dati PRIMA del lunedì, quindi senza vedere i
   1. previsione degli arrivi (Ridge S)            -> solidale.previsione (target donato_kg, una riga per punto)
   2. rischio dei turni della settimana (logistica) -> solidale.rischio_turno (da_rinforzare >= soglia_rischio_alto)
   3. Chi attivare per i turni da rinforzare        -> solidale.rinforzo_suggerito (scrivi_rinforzi.py)
+     Sostituti per ogni assegnazione della settimana -> solidale.sostituto_suggerito (scrivi_sostituti.py)
   4. Salva-scadenze sulle giacenze del lunedì      -> solidale.trasferimento_suggerito (salva_scadenze.py)
   5. valore_reale delle previsioni delle settimane già concluse (serve all'intervallo e alle metriche)
 
@@ -31,7 +32,7 @@ from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
-from modelli import salva_scadenze, scrivi_rinforzi
+from modelli import salva_scadenze, scrivi_rinforzi, scrivi_sostituti
 from modelli.addestra import DIR_MODELLI, costruisci_pipeline_arrivi, costruisci_pipeline_turni
 from modelli.features import (VARIABILI_ARRIVI, VARIABILI_TURNI, costruisci_variabili_arrivi,
                               costruisci_variabili_turni)
@@ -182,6 +183,9 @@ def esegui_settimana(engine: Engine, lunedi: date, modelli_salvati: bool = False
 
     # 3. Chi attivare
     esito["rinforzo_suggerito"] = scrivi_rinforzi.aggiorna_rinforzi(engine, lunedi, n=n_rinforzi)
+
+    # 3b. Sostituti per ogni assegnazione della settimana (letti quando un volontario segna "Non ci sarò")
+    esito["sostituto_suggerito"] = scrivi_sostituti.aggiorna_sostituti(engine, lunedi, n=5)  # 5 scritti, l'API ne mostra 3 liberi
 
     # 4. Salva-scadenze (solo se le giacenze del lunedì sono state caricate)
     giac = dati["giacenze"]
