@@ -4,9 +4,10 @@ import { useAuth } from '../context/AuthContext.jsx';
 /**
  * Componente wrapper per le route private.
  *
- * - Se l'utente non è autenticato (nessun token), reindirizza a `/`.
+ * - Se l'utente non è autenticato (nessun token), reindirizza a `/login`.
  * - Se è specificata la prop opzionale `allowedRoles`, verifica il ruolo
- *   in modo case-insensitive e reindirizza gli utenti non autorizzati a `/home`.
+ *   in modo case-insensitive e reindirizza gli utenti non autorizzati
+ *   all'area predefinita del proprio ruolo.
  * - Altrimenti renderizza i figli (componenti protetti).
  */
 export function ProtectedRoute({ children, allowedRoles }) {
@@ -17,7 +18,7 @@ export function ProtectedRoute({ children, allowedRoles }) {
   }
 
   if (!token || !user) {
-    return <Navigate to="/" replace />;
+    return <Navigate to="/login" replace />;
   }
 
   if (allowedRoles && allowedRoles.length > 0) {
@@ -27,7 +28,7 @@ export function ProtectedRoute({ children, allowedRoles }) {
     );
 
     if (!ruoloUtente || !ruoliConsentiti.includes(ruoloUtente)) {
-      return <Navigate to="/home" replace />;
+      return <Navigate to={ruoloUtente === 'admin' ? '/scadenze' : '/home'} replace />;
     }
   }
 
