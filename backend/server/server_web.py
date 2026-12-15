@@ -424,8 +424,10 @@ def leggi_trasferimenti(
             "stato": r["stato"]
         })
 
+    from server.area_utenti import calcola_equilibrio  # import qui: area_utenti importa già da questo file
     return {
         "settimana": sett.isoformat(),
+        "equilibrio_punti": calcola_equilibrio(db, sett),
         "trasferimenti": trasferimenti
     }
 
@@ -567,12 +569,19 @@ def leggi_sostituti(
     if not ass:
         raise ApiError(404, "non_trovato", f"L'assegnazione {assegnazione_id} non esiste.")
 
+    # W4-18: si scartano al momento della lettura i volontari che nel frattempo sono già in un turno
+    # della stessa data e fascia (per esempio dopo un "Ci sono"); restano i primi 3, rinumerati.
     sostituti_raw = db.execute(text("""
-        SELECT posizione, volontario_id, punteggio, motivi
-        FROM solidale.sostituto_suggerito
-        WHERE assegnazione_id = :aid
-        ORDER BY posizione ASC;
-    """), {"aid": assegnazione_id}).mappings().all()
+        SELECT row_number() OVER (ORDER BY s.posizione) AS posizione, s.volontario_id, s.punteggio, s.motivi
+        FROM solidale.sostituto_suggerito s
+        WHERE s.assegnazione_id = :aid
+          AND NOT EXISTS (
+              SELECT 1 FROM solidale.assegnazione x JOIN solidale.turno tx ON tx.id = x.turno_id
+              WHERE x.volontario_id = s.volontario_id AND x.stato <> 'scoperto'
+                AND tx.data = :data AND tx.fascia = :fascia)
+        ORDER BY s.posizione ASC
+        LIMIT 3;
+    """), {"aid": assegnazione_id, "data": ass["data"], "fascia": ass["fascia"]}).mappings().all()
 
     return {
         "assegnazione_id": ass["assegnazione_id"],
