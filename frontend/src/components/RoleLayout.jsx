@@ -13,11 +13,13 @@ export default function RoleLayout({ children }) {
     volontario: [{ to: '/miei-turni', label: 'I miei turni' }],
     admin: [
       { to: '/turni', label: 'Turni' },
+      { to: '/donazioni', label: 'Donazioni' },
       { to: '/scadenze', label: 'Scadenze' },
       { to: '/impatto', label: 'Impatto' },
     ],
     operatore: [
       { to: '/turni', label: 'Turni' },
+      { to: '/donazioni', label: 'Donazioni' },
       { to: '/scadenze', label: 'Scadenze' },
       { to: '/impatto', label: 'Impatto' },
     ],

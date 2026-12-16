@@ -1,0 +1,37 @@
+/* Usa le card di Donatore.css; qui solo filtri e gestione. Righe che vanno a capo, niente larghezze fisse. */
+.filtri-stato {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.filtri-stato button {
+  padding: 0.4rem 0.9rem;
+  border: 1px solid #d6dcd3;
+  border-radius: 999px;
+  background: #fff;
+  color: #3d5643;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.filtri-stato button.attivo {
+  border-color: #2e7d32;
+  background: #2e7d32;
+  color: #fff;
+}
+
+.donazione-gestione {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed #dcebdd;
+}
+
+.donazione-gestione .btn-link {
+  color: #b3261e;
+  padding-bottom: 0;
+}
