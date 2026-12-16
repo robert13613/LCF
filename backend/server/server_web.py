@@ -1,3 +1,4 @@
+import os
 import re
 import sys
 from pathlib import Path
@@ -210,6 +211,13 @@ def risolvi_settimana(db: Session, settimana: Optional[date]) -> date:
                 f"settimana deve essere un lunedì: {settimana.isoformat()} è un {giorno_nome}."
             )
         return settimana
+
+    # Demo: con DATA_RIFERIMENTO nel .env la settimana di default è quella della demo,
+    # come già fa l'area volontario. Senza, resta l'ultima settimana nel database.
+    riferimento = os.getenv("DATA_RIFERIMENTO", "").strip()
+    if riferimento:
+        rif = date.fromisoformat(riferimento)
+        return date.fromordinal(rif.toordinal() - rif.weekday())
 
     ultima = db.execute(text("""
         SELECT MAX(data_rilevazione)
