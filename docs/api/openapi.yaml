@@ -65,6 +65,7 @@ info:
     - Previsione arrivi dell'admin: `intervallo_basso` e `intervallo_alto` (forbice 10–90%) in ogni riga di
       `equilibrio_punti` di `/api/trasferimenti`;
     - Salva-scadenze: `PATCH /api/trasferimenti/{trasferimento_id}` (Organizza, fatto, ignorato).
+    - parametro `settimana` assente: con `DATA_RIFERIMENTO` nel .env vale la settimana della demo (nessun campo cambia).
     Migrazione: `db/migrazione_contratto_v0_2_4.sql` (codici delle donazioni create dall'app da DON-50001).
 servers:
   - url: http://localhost:8000
@@ -1143,7 +1144,7 @@ components:
       name: settimana
       in: query
       required: false
-      description: Lunedì della settimana (AAAA-MM-GG). Se manca, l'ultima settimana nel database. Se non è un lunedì → 400.
+      description: Lunedì della settimana (AAAA-MM-GG). Se manca, vale la settimana di DATA_RIFERIMENTO se è impostata nel .env del backend (demo), altrimenti l'ultima settimana nel database. Se non è un lunedì → 400.
       schema: { type: string, format: date, example: '2026-10-26' }
     AssegnazioneId:
       name: assegnazione_id

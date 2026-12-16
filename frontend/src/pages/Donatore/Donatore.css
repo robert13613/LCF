@@ -1,0 +1,262 @@
+/* Larghezze fluide e righe che vanno a capo: pronto per il mobile senza rifare il layout. */
+.donatore-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  width: 100%;
+  padding: clamp(0.75rem, 2.5vw, 1.75rem);
+  color: #26342a;
+  background: #fbf9f2;
+  font-family: Poppins, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.donatore-card {
+  background: #fff;
+  border: 1px solid #eeeee7;
+  border-radius: 1.1rem;
+  box-shadow: 0 0.35rem 1.25rem rgb(43 67 46 / 6%);
+  padding: clamp(1rem, 3vw, 1.75rem);
+}
+
+.donatore-page .sovratitolo {
+  margin: 0 0 0.35rem;
+  color: #56805b;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.donatore-page h1 {
+  color: #233d2a;
+  font-size: clamp(1.6rem, 4vw, 2.2rem);
+  line-height: 1.15;
+}
+
+.donatore-sottotitolo {
+  margin-top: 0.5rem;
+  color: #657269;
+}
+
+.donatore-intestazione {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+}
+
+.donatore-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.donatore-page label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #56635a;
+}
+
+.donatore-page input,
+.donatore-page select,
+.donatore-page textarea {
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #d6dcd3;
+  border-radius: 0.6rem;
+  font: inherit;
+  font-weight: 400;
+  color: #26342a;
+  background: #fff;
+}
+
+.campi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.campi label {
+  flex: 1 1 14rem;
+}
+
+.righe {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  border: none;
+}
+
+.righe legend {
+  font-weight: 700;
+  color: #233d2a;
+  margin-bottom: 0.5rem;
+}
+
+.riga {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+  padding: 0.75rem;
+  border-radius: 0.8rem;
+  background: #f7fbf6;
+  border: 1px solid #dcebdd;
+}
+
+.riga label {
+  flex: 1 1 6rem;
+}
+
+.riga label.largo {
+  flex: 2 1 11rem;
+}
+
+.righe > .btn-secondario {
+  align-self: flex-start;
+}
+
+.nota small {
+  font-weight: 400;
+  color: #7a857d;
+}
+
+.donatore-azioni {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.donatore-page .btn-primario,
+.donatore-page .btn-secondario {
+  display: inline-block;
+  padding: 0.55rem 1.1rem;
+  border-radius: 0.6rem;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.donatore-page .btn-primario {
+  border: none;
+  background: #2e7d32;
+  color: #fff;
+}
+
+.donatore-page .btn-primario:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.donatore-page .btn-secondario {
+  border: 1px solid #2e7d32;
+  background: #fff;
+  color: #2e7d32;
+}
+
+.donatore-page .btn-link {
+  border: none;
+  background: none;
+  color: #b3261e;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  padding-bottom: 0.55rem;
+}
+
+.donatore-conferma p {
+  margin: 0.75rem 0 1.25rem;
+  max-width: 40rem;
+}
+
+.donazioni-griglia {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: 0.9rem;
+}
+
+.donazione {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.donazione-testa {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.donazione-testa h3 {
+  font-size: 1rem;
+  color: #233d2a;
+}
+
+.donazione-meta {
+  font-size: 0.8rem;
+  color: #657269;
+}
+
+.stato-donazione {
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: #eef0ea;
+  color: #444;
+}
+
+.stato-donazione.stato-offerta { background: #fff4d6; color: #8a5a00; }
+.stato-donazione.stato-accettata,
+.stato-donazione.stato-ritiro_programmato { background: #e3eefc; color: #1f5fa8; }
+.stato-donazione.stato-ricevuta { background: #e8f5e9; color: #2e7d32; }
+.stato-donazione.stato-rifiutata,
+.stato-donazione.stato-annullata { background: #f0f0ec; color: #666; }
+
+.donazione-righe {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.donazione-righe li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.donazione-righe small {
+  color: #7a857d;
+}
+
+.donazione-totale {
+  margin-top: auto;
+  padding-top: 0.5rem;
+  border-top: 1px solid #eeeee7;
+  font-weight: 700;
+  text-align: right;
+}
+
+.donatore-vuoto {
+  color: #657269;
+}
+
+.donatore-errore {
+  padding: 0.6rem 0.9rem;
+  border-radius: 0.6rem;
+  background: #fde4e1;
+  color: #8c1d18;
+}

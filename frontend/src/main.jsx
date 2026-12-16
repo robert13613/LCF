@@ -13,6 +13,9 @@ import Home from './pages/Home/Home.jsx';
 import Scadenze from './pages/Scadenze/Scadenze.jsx';
 import Impatto from './pages/Impatto/Impatto.jsx';
 import MieiTurni from './pages/MieiTurni/MieiTurni.jsx';
+import Turni from './pages/Turni/Turni.jsx';
+import NuovaDonazione from './pages/Donatore/NuovaDonazione.jsx';
+import LeMieDonazioni from './pages/Donatore/LeMieDonazioni.jsx';
 import './styles/index.css';
 
 function AppWithAuth() {
@@ -28,6 +31,12 @@ function AppWithAuth() {
     }
     if (ruolo === 'admin') {
       return <Navigate to="/scadenze" replace />;
+    }
+    if (ruolo === 'operatore') {
+      return <Navigate to="/turni" replace />;
+    }
+    if (ruolo === 'donatore') {
+      return <Navigate to="/le-mie-donazioni" replace />;
     }
     return <Navigate to="/home" replace />;
   }
@@ -72,6 +81,36 @@ const router = createBrowserRouter([
       <ProtectedRoute allowedRoles={['admin', 'operatore', 'donatore']}>
         <RoleLayout>
           <Impatto />
+        </RoleLayout>
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/turni',
+    element: (
+      <ProtectedRoute allowedRoles={['admin', 'operatore']}>
+        <RoleLayout>
+          <Turni />
+        </RoleLayout>
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/nuova-donazione',
+    element: (
+      <ProtectedRoute allowedRoles={['donatore']}>
+        <RoleLayout>
+          <NuovaDonazione />
+        </RoleLayout>
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/le-mie-donazioni',
+    element: (
+      <ProtectedRoute allowedRoles={['donatore']}>
+        <RoleLayout>
+          <LeMieDonazioni />
         </RoleLayout>
       </ProtectedRoute>
     ),
