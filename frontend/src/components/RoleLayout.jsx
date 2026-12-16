@@ -12,14 +12,20 @@ export default function RoleLayout({ children }) {
   const vociMenuPerRuolo = {
     volontario: [{ to: '/miei-turni', label: 'I miei turni' }],
     admin: [
+      { to: '/turni', label: 'Turni' },
       { to: '/scadenze', label: 'Scadenze' },
       { to: '/impatto', label: 'Impatto' },
     ],
     operatore: [
+      { to: '/turni', label: 'Turni' },
       { to: '/scadenze', label: 'Scadenze' },
       { to: '/impatto', label: 'Impatto' },
     ],
-    donatore: [{ to: '/impatto', label: 'Impatto' }],
+    donatore: [
+      { to: '/nuova-donazione', label: 'Nuova donazione' },
+      { to: '/le-mie-donazioni', label: 'Le mie donazioni' },
+      { to: '/impatto', label: 'Impatto' },
+    ],
   };
   const vociMenu = vociMenuPerRuolo[ruoloAttivo] || [];
 
