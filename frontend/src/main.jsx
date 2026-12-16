@@ -14,6 +14,7 @@ import Scadenze from './pages/Scadenze/Scadenze.jsx';
 import Impatto from './pages/Impatto/Impatto.jsx';
 import MieiTurni from './pages/MieiTurni/MieiTurni.jsx';
 import Turni from './pages/Turni/Turni.jsx';
+import Donazioni from './pages/Donazioni/Donazioni.jsx';
 import NuovaDonazione from './pages/Donatore/NuovaDonazione.jsx';
 import LeMieDonazioni from './pages/Donatore/LeMieDonazioni.jsx';
 import './styles/index.css';
@@ -91,6 +92,16 @@ const router = createBrowserRouter([
       <ProtectedRoute allowedRoles={['admin', 'operatore']}>
         <RoleLayout>
           <Turni />
+        </RoleLayout>
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/donazioni',
+    element: (
+      <ProtectedRoute allowedRoles={['admin', 'operatore']}>
+        <RoleLayout>
+          <Donazioni />
         </RoleLayout>
       </ProtectedRoute>
     ),
