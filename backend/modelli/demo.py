@@ -10,7 +10,8 @@ turno che risulta già scoperto. Inoltre ogni giro di prova lascia nel database 
 Comandi (dalla cartella backend/, database del .env di CollegamentoDB):
     python -m modelli.demo prepara --settimana 2026-07-13
         salva l'esito reale delle assegnazioni da quel lunedì in poi nello schema `demo`, le rimette
-        'pianificato' (come sarebbero davvero quel lunedì mattina) e lancia il passo settimanale.
+        'pianificato' (come sarebbero davvero quel lunedì mattina), lancia il passo settimanale e stima le
+        distribuzioni dal bilancio di magazzino (pasti di Impatto).
     python -m modelli.demo azzera
         dopo un giro di prova: toglie quello che è stato fatto in diretta (Ci sono, Non ci sarò,
         sostituzioni, segnalazioni, donazioni e cambi di stato, trasferimenti gestiti) e rilancia il passo
@@ -36,8 +37,10 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 try:
+    from modelli.distribuzioni_bilancio import aggiorna_distribuzioni
     from modelli.passo_settimanale import esegui_settimana
 except ImportError:  # lanciato dalla cartella modelli/
+    from distribuzioni_bilancio import aggiorna_distribuzioni
     from passo_settimanale import esegui_settimana
 
 log = logging.getLogger(__name__)
@@ -137,6 +140,8 @@ def prepara(engine: Engine, settimana: date) -> dict:
         """), {"sett": settimana})
     esito = {"esiti_reali_salvati": salvate, "assegnazioni_ripianificate": ripianificate}
     esito["passo_settimanale"] = esegui_settimana(engine, settimana)
+    # Distribuzioni stimate dal bilancio di magazzino (W4-15): servono ai kg distribuiti e ai pasti di Impatto
+    esito["distribuzioni_stimate"] = aggiorna_distribuzioni(engine)
     return esito
 
 
