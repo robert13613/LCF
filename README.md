@@ -67,7 +67,7 @@ Creare il file `backend/CollegamentoDB/.env` (escluso da git, non va mai caricat
 | `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME` | connessione al database |
 | `JWT_SECRET` | stringa casuale lunga (almeno 32 caratteri), **obbligatoria** |
 | `JWT_EXPIRE_MINUTES` | durata del login, facoltativa (480 se manca) |
-| `DATA_RIFERIMENTO` | facoltativa: data da considerare "oggi" nell'area volontario (vuota = oggi) |
+| `DATA_RIFERIMENTO` | facoltativa: data da considerare "oggi" nell'area volontario e settimana di default di turni, scadenze e trasferimenti (vuota = oggi / ultima settimana nel DB) |
 
 Avvio:
 
