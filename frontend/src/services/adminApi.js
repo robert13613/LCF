@@ -495,4 +495,145 @@ const MOCK_IMPATTO_MENSILE = [
   { mese: '2026-10', kg_recuperati: 7880.0, kg_distribuiti_stimati: 7340.0, kg_scartati: 230.0, pasti_equivalenti: 14680, ore_volontariato: 1300.0, tasso_scopertura_turni: 0.079, nuclei_attivi: 386, persone_raggiunte: 1475, minori_raggiunti: 398 },
 ];
 
+//TURNI
+
+export async function getTurni(punto = '', settimana = '') {
+  if (USE_MOCK_ADMIN) {
+    return buildMockTurni(punto, settimana);
+  }
+
+  try {
+    const params = new URLSearchParams();
+    if (/^PR\d{2}$/.test(punto)) params.set('punto', punto);
+    if (settimana) params.set('settimana', settimana);
+    const qs = params.toString();
+    const data = await apiFetch(`/api/turni${qs ? `?${qs}` : ''}`);
+    return { data, fallback: false };
+  } catch {
+    return buildMockTurni(punto, settimana);
+  }
+}
+
+export async function getSostituti(assegnazioneId) {
+  if (USE_MOCK_ADMIN) {
+    return buildMockSostituti(assegnazioneId);
+  }
+
+  try {
+    const data = await apiFetch(`/api/assegnazioni/${assegnazioneId}/sostituti`);
+    return { data, fallback: false };
+  } catch {
+    return buildMockSostituti(assegnazioneId);
+  }
+}
+
+//MOCK TURNI
+
+function buildMockTurni(punto = '', settimana = '') {
+  const lista = punto && /^PR\d{2}$/.test(punto)
+    ? MOCK_TURNI.filter((t) => t.punto_id === punto)
+    : MOCK_TURNI;
+
+  const punti = [...new Set(lista.map((t) => t.punto_id))].map((pid) => ({
+    punto_id: pid,
+    termometro: MOCK_TERMOMETRO[pid] || 'basso',
+  }));
+
+  return {
+    data: {
+      settimana: settimana || '2026-10-26',
+      riepilogo: {
+        turni: lista.length,
+        assegnazioni: lista.reduce((acc, t) => acc + (t.assegnazioni?.length || 0), 0),
+        punti,
+      },
+      turni: lista,
+    },
+    fallback: true,
+  };
+}
+
+function buildMockSostituti(assegnazioneId) {
+  const trovato = MOCK_SOSTITUTI[assegnazioneId] || MOCK_SOSTITUTI.default;
+  return { data: trovato, fallback: true };
+}
+
+const MOCK_TERMOMETRO = {
+  PR01: 'medio',
+  PR03: 'alto',
+  PR02: 'basso',
+  PR04: 'medio',
+  PR07: 'basso',
+};
+
+const MOCK_TURNI = [
+  {
+    turno_id: 1702,
+    punto_id: 'PR03',
+    data: '2026-10-28',
+    fascia: 'pomeriggio',
+    ora_inizio: '14:30',
+    ora_fine: '18:30',
+    da_rinforzare: true,
+    probabilita_scoperto: 0.41,
+    assegnazioni: [
+      { assegnazione_id: 'T04424', volontario_id: 'V010', nome: null, stato: 'coperto', ore_pianificate: 4.0 },
+      { assegnazione_id: 'T04425', volontario_id: 'V017', nome: null, stato: 'scoperto', ore_pianificate: 4.0 },
+    ],
+  },
+  {
+    turno_id: 1703,
+    punto_id: 'PR01',
+    data: '2026-10-27',
+    fascia: 'mattina',
+    ora_inizio: '9:00',
+    ora_fine: '13:00',
+    da_rinforzare: false,
+    probabilita_scoperto: 0.12,
+    assegnazioni: [
+      { assegnazione_id: 'T04430', volontario_id: 'V003', nome: null, stato: 'coperto', ore_pianificate: 4.0 },
+    ],
+  },
+  {
+    turno_id: 1704,
+    punto_id: 'PR02',
+    data: '2026-10-29',
+    fascia: 'pomeriggio',
+    ora_inizio: '14:00',
+    ora_fine: '18:00',
+    da_rinforzare: true,
+    probabilita_scoperto: 0.33,
+    assegnazioni: [
+      { assegnazione_id: 'T04431', volontario_id: 'V021', nome: null, stato: 'parziale', ore_pianificate: 4.0 },
+    ],
+  },
+];
+
+const MOCK_SOSTITUTI = {
+  T04425: {
+    assegnazione_id: 'T04425',
+    volontario_id: 'V017',
+    turno: { turno_id: 1702, punto_id: 'PR03', data: '2026-10-28', fascia: 'pomeriggio', ora_inizio: '14:30', ora_fine: '18:30' },
+    sostituti: [
+      { posizione: 1, volontario_id: 'V024', nome: null, punteggio: 0.87, motivi: ['Punto preferito PR03', '9 turni negli ultimi 3 mesi', 'Presente nel 96% dei turni'] },
+      { posizione: 2, volontario_id: 'V003', nome: null, punteggio: 0.74, motivi: ['Ha già fatto turni a PR03', 'Presente nel 92% dei turni'] },
+      { posizione: 3, volontario_id: 'V038', nome: null, punteggio: 0.61, motivi: ['Punto preferito PR03'] },
+    ],
+  },
+  T04431: {
+    assegnazione_id: 'T04431',
+    volontario_id: 'V021',
+    turno: { turno_id: 1704, punto_id: 'PR02', data: '2026-10-29', fascia: 'pomeriggio', ora_inizio: '14:00', ora_fine: '18:00' },
+    sostituti: [
+      { posizione: 1, volontario_id: 'V011', nome: null, punteggio: 0.79, motivi: ['Disponibile nella stessa fascia', 'Presente nel 90% dei turni'] },
+    ],
+  },
+  default: {
+    assegnazione_id: 'T00000',
+    volontario_id: 'V000',
+    turno: { turno_id: 0, punto_id: 'PR03', data: '2026-10-28', fascia: 'pomeriggio', ora_inizio: '14:30', ora_fine: '18:30' },
+    sostituti: [],
+  },
+};
+
 export { FALLBACK_BANNER };

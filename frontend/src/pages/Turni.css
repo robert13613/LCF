@@ -1,12 +1,114 @@
 .turni-container {
   padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  background-color: #fbf9f2;
+  min-height: 100vh;
+  font-family: 'Poppins', system-ui, sans-serif;
+}
+
+.fallback-banner {
+  background-color: #fff3cd;
+  border: 1px solid #ffeeba;
+  color: #856404;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.turni-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  background: #ffffff;
+  padding: 1rem;
+  border-radius: 8px;
+  border: 1px solid #dddddd;
+}
+
+.toolbar-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #555555;
+  margin-bottom: 0.25rem;
+  display: block;
+}
+
+.toolbar-select,
+.toolbar-input {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #cccccc;
+  border-radius: 6px;
+  font-size: 0.95rem;
+  font-family: inherit;
+  min-width: 150px;
+}
+
+.turni-section {
+  background: #ffffff;
+  border-radius: 8px;
+  border: 1px solid #dddddd;
+  overflow: hidden;
+}
+
+.section-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #2e7d32;
+  margin: 0;
+  padding: 1rem 1rem 0.75rem 1rem;
+  border-bottom: 1px solid #eeeeee;
+}
+
+.termometri-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.termometro-card {
+  flex: 1;
+  min-width: 120px;
+  background: #fbf9f2;
+  border: 1px solid #dddddd;
+  border-radius: 8px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.termometro-card strong {
+  color: #2e7d32;
+  font-size: 1rem;
+}
+
+.termometro-card span {
+  font-size: 0.85rem;
+  color: #333;
+}
+
+.termometro-alto {
+  border-left: 4px solid #2e7d32;
+}
+
+.termometro-medio {
+  border-left: 4px solid #ef6c00;
+}
+
+.termometro-basso {
+  border-left: 4px solid #c62828;
 }
 
 .lista-turni {
   display: flex;
   flex-direction: column;
   gap: 15px;
-  margin-top: 20px;
+  padding: 1rem;
 }
 
 .card-turno {
@@ -14,7 +116,12 @@
   border: 1px solid #e0e0e0;
   border-radius: 8px;
   padding: 20px;
-  box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+}
+
+.card-rinforzare {
+  border-left: 4px solid #c62828;
+  background-color: #fffaf8;
 }
 
 .header-turno {
@@ -24,6 +131,8 @@
   border-bottom: 1px solid #eee;
   padding-bottom: 10px;
   margin-bottom: 15px;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .punto-ritiro {
@@ -32,32 +141,15 @@
   font-weight: 500;
 }
 
-.termometro {
-  padding: 5px 12px;
-  border-radius: 20px;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.termometro-alto {
-  background-color: #e8f5e9;
-  color: #2e7d32;
-}
-
-.termometro-medio {
-  background-color: #fff3e0;
-  color: #ef6c00;
-}
-
-.termometro-basso {
-  background-color: #ffebee;
-  color: #c62828;
-}
-
-.dettagli-turno {
+.header-badges {
   display: flex;
-  justify-content: space-between;
+  gap: 0.5rem;
   align-items: center;
+}
+
+.probabilita {
+  font-size: 0.8rem;
+  color: #666;
 }
 
 .badge-rinforzo {
@@ -66,6 +158,131 @@
   border: 1px solid #ffeeba;
   padding: 5px 10px;
   border-radius: 5px;
-  font-size: 14px;
+  font-size: 0.85rem;
   font-weight: bold;
+}
+
+.dettagli-turno {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.volontari-list ul {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0 0;
+}
+
+.volontari-list li {
+  padding: 0.25rem 0;
+  font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.stato-coperto { color: #2e7d32; font-weight: 600; }
+.stato-scoperto { color: #c62828; font-weight: 600; }
+.stato-parziale { color: #ef6c00; font-weight: 600; }
+.stato-sostituito { color: #6a1b9a; font-weight: 600; }
+.stato-pianificato { color: #555; font-weight: 600; }
+
+.btn-sostituti {
+  background-color: #2e7d32;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.btn-sostituti:hover {
+  background-color: #1b5e20;
+}
+
+.empty-row {
+  text-align: center;
+  color: #888;
+  padding: 1rem;
+}
+
+.modale-sfondo {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.modale-sostituti {
+  background: white;
+  border-radius: 12px;
+  padding: 24px;
+  max-width: 600px;
+  width: 90%;
+  max-height: 80vh;
+  overflow-y: auto;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+}
+
+.modale-sostituti h3 {
+  margin-top: 0;
+  color: #2e7d32;
+}
+
+.modale-turno-info {
+  font-size: 0.85rem;
+  color: #666;
+  margin-bottom: 1rem;
+}
+
+.sostituti-list {
+  list-style: none;
+  padding: 0;
+}
+
+.sostituto-card {
+  border: 1px solid #eee;
+  border-radius: 8px;
+  padding: 0.75rem;
+  margin-bottom: 0.75rem;
+  background: #fbf9f2;
+}
+
+.sostituto-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.25rem;
+}
+
+.punteggio {
+  font-weight: 700;
+  color: #2e7d32;
+}
+
+.motivi {
+  margin: 0.25rem 0 0 0;
+  padding-left: 1.2rem;
+  font-size: 0.8rem;
+  color: #555;
+}
+
+.btn-chiudi {
+  margin-top: 1rem;
+  background: #333;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  padding: 0.5rem 1rem;
+  cursor: pointer;
+}
+
+.btn-chiudi:hover {
+  background: #000;
 }
