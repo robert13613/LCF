@@ -1,0 +1,365 @@
+/* Larghezze fluide e righe che vanno a capo: pronto per il mobile senza rifare il layout. */
+.turni-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  width: 100%;
+  padding: clamp(0.75rem, 2.5vw, 1.75rem);
+  color: #26342a;
+  background: #fbf9f2;
+  font-family: Poppins, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.turni-intestazione,
+.termometro,
+.turno-card {
+  background: #fff;
+  border: 1px solid #eeeee7;
+  border-radius: 1.1rem;
+  box-shadow: 0 0.35rem 1.25rem rgb(43 67 46 / 6%);
+}
+
+.turni-intestazione {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+  padding: clamp(1rem, 3vw, 1.75rem);
+}
+
+.turni-page .sovratitolo {
+  margin: 0 0 0.35rem;
+  color: #56805b;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.turni-intestazione h1 {
+  color: #233d2a;
+  font-size: clamp(1.6rem, 4vw, 2.2rem);
+  line-height: 1.15;
+}
+
+.turni-sottotitolo {
+  margin-top: 0.5rem;
+  color: #657269;
+  max-width: 40rem;
+}
+
+.turni-filtri {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.turni-filtri label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #56635a;
+}
+
+.turni-filtri input[type='date'],
+.turni-filtri select {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid #d6dcd3;
+  border-radius: 0.6rem;
+  font: inherit;
+  font-weight: 400;
+  background: #fff;
+}
+
+.turni-filtri .turni-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  padding-bottom: 0.5rem;
+}
+
+.termometro {
+  padding: clamp(1rem, 3vw, 1.5rem);
+}
+
+.termometro h2,
+.turni-giorno h2 {
+  font-size: 1.05rem;
+  color: #233d2a;
+  margin-bottom: 0.75rem;
+}
+
+.turni-giorno h2::first-letter {
+  text-transform: uppercase;
+}
+
+.termometro-punti {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.termometro-punto {
+  flex: 1 1 10rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.7rem 0.85rem;
+  border: 2px solid transparent;
+  border-radius: 0.8rem;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.termometro-punto.selezionato {
+  border-color: #233d2a;
+}
+
+.livello-basso { background: #e8f5e9; }
+.livello-medio { background: #fff4d6; }
+.livello-alto { background: #fde4e1; }
+.livello-nd { background: #f0f0ec; }
+
+.termometro-nome {
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+
+.termometro-livello {
+  font-weight: 700;
+}
+
+.livello-basso .termometro-livello { color: #2e7d32; }
+.livello-medio .termometro-livello { color: #8a5a00; }
+.livello-alto .termometro-livello { color: #b3261e; }
+
+.termometro-prob {
+  font-size: 0.8rem;
+  color: #56635a;
+}
+
+.turni-kpi {
+  margin-top: 0.9rem;
+  color: #56635a;
+}
+
+.turni-griglia {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  gap: 0.9rem;
+}
+
+.turno-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 1.1rem;
+}
+
+.turno-card.da-rinforzare {
+  border-color: #f2b8b1;
+}
+
+.turno-testa {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.turno-testa h3 {
+  font-size: 1rem;
+  color: #233d2a;
+}
+
+.turno-orario {
+  color: #657269;
+  font-size: 0.85rem;
+  text-transform: capitalize;
+}
+
+.turno-rischio {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25rem;
+  min-width: 7rem;
+}
+
+.badge-rinforzo {
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: #b3261e;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.rischio-valore {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.rischio-barra {
+  width: 100%;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: #eeeee7;
+  overflow: hidden;
+}
+
+.rischio-barra span {
+  display: block;
+  height: 100%;
+  background: #d9534f;
+  border-radius: 999px;
+}
+
+.assegnazioni {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.assegnazione-riga {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.assegnazione-chi {
+  font-weight: 600;
+  min-width: 3.5rem;
+}
+
+.stato-badge {
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: #eef0ea;
+  color: #444;
+}
+
+.stato-coperto { background: #e8f5e9; color: #2e7d32; }
+.stato-scoperto { background: #fde4e1; color: #b3261e; }
+.stato-parziale { background: #fff4d6; color: #8a5a00; }
+.stato-sostituito { background: #e3eefc; color: #1f5fa8; }
+
+.btn-link {
+  margin-left: auto;
+  border: none;
+  background: none;
+  color: #2e7d32;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.turno-azioni {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.btn-primario,
+.btn-secondario {
+  padding: 0.4rem 0.9rem;
+  border-radius: 0.6rem;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-primario {
+  border: none;
+  background: #2e7d32;
+  color: #fff;
+}
+
+.btn-primario:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.btn-secondario {
+  border: 1px solid #2e7d32;
+  background: #fff;
+  color: #2e7d32;
+}
+
+.pannello {
+  padding: 0.75rem;
+  border-radius: 0.8rem;
+  background: #f7fbf6;
+  border: 1px solid #dcebdd;
+}
+
+.candidati-titolo {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #56805b;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.5rem;
+}
+
+.candidati-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding-left: 1.2rem;
+}
+
+.candidato-testa {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.candidato-testa .btn-primario {
+  margin-left: auto;
+}
+
+.candidato-punteggio {
+  font-size: 0.8rem;
+  color: #657269;
+}
+
+.candidato-motivi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.25rem;
+}
+
+.motivo {
+  padding: 0.05rem 0.45rem;
+  border-radius: 0.4rem;
+  background: #fff;
+  border: 1px solid #dcebdd;
+  font-size: 0.75rem;
+  color: #3d5643;
+}
+
+.turni-vuoto {
+  color: #657269;
+}
+
+.turni-errore {
+  padding: 0.6rem 0.9rem;
+  border-radius: 0.6rem;
+  background: #fde4e1;
+  color: #8c1d18;
+}
