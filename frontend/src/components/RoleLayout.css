@@ -1,0 +1,122 @@
+.role-layout {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background-color: #FBF9F2;
+  color: #000000;
+  font-family: 'Poppins', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.role-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.5rem;
+  background-color: #ffffff;
+  border-bottom: 2px solid #eeeeee;
+}
+
+.header-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-right: auto;
+}
+
+.logo {
+  font-weight: 700;
+  font-size: 1.25rem;
+  color: #2e7d32;
+}
+
+.role-badge {
+  font-size: 0.875rem;
+  font-weight: 600;
+  background-color: #e8f5e9;
+  color: #2e7d32;
+  padding: 0.25rem 0.75rem;
+  border-radius: 1rem;
+  border: 1px solid #c8e6c9;
+}
+
+.header-menu {
+  display: flex;
+  gap: 1.5rem;
+  align-items: center;
+}
+
+.menu-link {
+  text-decoration: none;
+  color: #333333;
+  font-weight: 500;
+  font-size: 0.95rem;
+  padding: 0.5rem 0;
+  border-bottom: 2px solid transparent;
+}
+
+.menu-link:hover,
+.menu-link.active,
+.menu-link[aria-current="page"] {
+  color: #2e7d32;
+  border-bottom-color: #2e7d32;
+}
+
+.header-user {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.user-info {
+  font-size: 0.875rem;
+  color: #555555;
+}
+
+.btn-logout {
+  background-color: #000000;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 0.5rem 1rem;
+  font-size: 0.9rem;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.btn-logout:hover {
+  background-color: #333333;
+}
+
+.role-content {
+  flex: 1;
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  overflow: auto;
+}
+
+/* Responsive: su schermi stretti il menu va sotto il brand */
+@media (max-width: 640px) {
+  .role-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 1rem;
+  }
+
+  .header-brand {
+    margin-right: 0;
+    justify-content: center;
+  }
+
+  .header-menu {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .header-user {
+    justify-content: center;
+  }
+}
