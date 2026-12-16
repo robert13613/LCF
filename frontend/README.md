@@ -83,6 +83,11 @@ Endpoint e campi verificati in `backend/server/area_utenti.py`, `backend/login/l
 
 ## Sviluppo e build
 
+Schermate aggiunte per la demo del 18/12:
+- **Turni** (`/turni`, operatore e admin): termometro per punto, turni da rinforzare, "Chi attivare" (`/api/turni/{id}/rinforzi`), "Trova sostituto" e "Sostituisci" (`/api/assegnazioni/{id}/sostituti` e `/sostituzione`).
+- **Nuova donazione** (`/nuova-donazione`) e **Le mie donazioni** (`/le-mie-donazioni`) per il donatore (`POST` e `GET /api/donazioni`).
+Punti e categorie arrivano da `/api/anagrafiche` (`services/anagraficheApi.js`, una chiamata per sessione).
+
 Script disponibili: `npm run dev`, `npm run build`, `npm run lint`. L'URL API è impostato tramite `VITE_API_URL` (fallback locale `http://localhost:8000`). Le chiamate protette usano il Bearer token salvato nella sessione. Il layout usa griglie auto-fit e flex-wrap, con larghezze fluide e breakpoint responsive.
 
 La configurazione del container e del reverse proxy resta nei file già presenti; questo README non modifica la configurazione di deploy. Non inserire credenziali reali nel repository.
