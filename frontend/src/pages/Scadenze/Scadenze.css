@@ -274,3 +274,21 @@
     width: 100%;
   }
 }
+.trasferimento-azioni {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.btn-secondario-tr {
+  background: #fff !important;
+  color: #2e7d32 !important;
+  border: 1px solid #2e7d32 !important;
+}
+
+.stato-tr {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #2e7d32;
+}

@@ -253,6 +253,8 @@ def cmd_up():
         f"DB_HOST={db_env['DB_HOST']}",
         f"DB_PORT={db_env['DB_PORT']}",
         f"DB_NAME={db_env['DB_NAME']}",
+        # Demo 18/12: l'app "vive" lunedì 13/07/2026. Dopo la demo togliere la riga (o la variabile dal .env).
+        f"DATA_RIFERIMENTO={db_env.get('DATA_RIFERIMENTO') or '2026-07-13'}",
     ]
     az([
         "containerapp", "create",
@@ -282,8 +284,9 @@ def cmd_up():
 
     fe_dir = resolve_frontend_dir()
     env_prod = fe_dir / ".env.production"
-    env_prod.write_text(f"VITE_API_URL={be_url}\n", encoding="utf-8")
-    print(f"📝 Scritto {env_prod} con VITE_API_URL={be_url}")
+    # VITE_USE_MOCK_ADMIN=false: in produzione Scadenze e Impatto devono leggere i dati veri, mai quelli finti.
+    env_prod.write_text(f"VITE_API_URL={be_url}\nVITE_USE_MOCK_ADMIN=false\n", encoding="utf-8")
+    print(f"📝 Scritto {env_prod} con VITE_API_URL={be_url} e VITE_USE_MOCK_ADMIN=false")
 
     if not (fe_dir / "node_modules").exists():
         print("📦 Eseguo npm install in frontend/...")

@@ -281,3 +281,8 @@
     width: 80px;
   }
 }
+/* le note lunghe (es. nomi di campi) vanno a capo invece di uscire dalla card */
+.impatto-page .arrivi-value,
+.impatto-page [class*="value"] {
+  overflow-wrap: anywhere;
+}
