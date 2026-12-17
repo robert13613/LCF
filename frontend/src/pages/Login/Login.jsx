@@ -27,6 +27,10 @@ export default function Login() {
         navigate('/scadenze', { replace: true });
       } else if (ruolo === 'volontario') {
         navigate('/miei-turni', { replace: true });
+      } else if (ruolo === 'operatore') {
+        navigate('/turni', { replace: true });
+      } else if (ruolo === 'donatore') {
+        navigate('/le-mie-donazioni', { replace: true });
       } else {
         navigate('/home', { replace: true });
       }
