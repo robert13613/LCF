@@ -2,7 +2,8 @@ import { apiFetch } from './apiClient.js';
 
 const FALLBACK_BANNER = 'Dati dimostrativi del contratto (endpoint backend in aggiornamento)';
 const DEFAULT_PUNTO = 'PR03';
-const USE_MOCK_ADMIN = import.meta.env.VITE_USE_MOCK_ADMIN === 'true';
+// I dati finti servono solo in sviluppo: una build di produzione (Azure) legge sempre il backend.
+const USE_MOCK_ADMIN = import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_ADMIN === 'true';
 
 const URGENCY_RANK = {
   scaduta: 0,
@@ -13,19 +14,13 @@ const URGENCY_RANK = {
 };
 
 /**
- * Normalizza un parametro data per /api/impatto nel formato YYYY-MM-DD.
- * Converte valori YYYY-MM (es. da <input type="month">) in YYYY-MM-01.
+ * Normalizza un parametro mese per /api/impatto nel formato AAAA-MM richiesto dal contratto.
+ * Accetta AAAA-MM (da <input type="month">) o AAAA-MM-GG.
  */
-function normalizeDateParam(value) {
+function normalizeMonthParam(value) {
   if (!value) return '';
-  const trimmed = String(value).trim();
-  if (/^\d{4}-\d{2}$/.test(trimmed)) {
-    return `${trimmed}-01`;
-  }
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    return trimmed;
-  }
-  return '';
+  const m = String(value).trim().match(/^(\d{4}-\d{2})(-\d{2})?$/);
+  return m ? m[1] : '';
 }
 
 function round1(n) {
@@ -174,8 +169,8 @@ function buildMockTrasferimenti(punto, settimana) {
 }
 
 function buildMockImpatto(da = '', a = '', punto = '') {
-  const daMese = normalizeDateParam(da).slice(0, 7);
-  const aMese = normalizeDateParam(a).slice(0, 7);
+  const daMese = normalizeMonthParam(da).slice(0, 7);
+  const aMese = normalizeMonthParam(a).slice(0, 7);
   const puntoFactor = PUNTO_SHARE_IMPATTO[punto] ?? 1;
 
   const mensile = MOCK_IMPATTO_MENSILE
@@ -300,8 +295,8 @@ export async function getImpatto(da = '', a = '', punto = '') {
   try {
     const params = new URLSearchParams();
 
-    const daValido = normalizeDateParam(da);
-    const aValido = normalizeDateParam(a);
+    const daValido = normalizeMonthParam(da);
+    const aValido = normalizeMonthParam(a);
     if (daValido) params.set('da', daValido);
     if (aValido) params.set('a', aValido);
     if (/^PR\d{2}$/.test(punto)) params.set('punto', punto);
@@ -494,5 +489,13 @@ const MOCK_IMPATTO_MENSILE = [
   { mese: '2026-09', kg_recuperati: 7680.0, kg_distribuiti_stimati: 7140.0, kg_scartati: 229.0, pasti_equivalenti: 14280, ore_volontariato: 1260.0, tasso_scopertura_turni: 0.084, nuclei_attivi: 374, persone_raggiunte: 1430, minori_raggiunti: 386 },
   { mese: '2026-10', kg_recuperati: 7880.0, kg_distribuiti_stimati: 7340.0, kg_scartati: 230.0, pasti_equivalenti: 14680, ore_volontariato: 1300.0, tasso_scopertura_turni: 0.079, nuclei_attivi: 386, persone_raggiunte: 1475, minori_raggiunti: 398 },
 ];
+
+/** Organizza / fatto / ignora un trasferimento Salva-scadenze (PATCH /api/trasferimenti/{id}). */
+export function aggiornaTrasferimento(id, stato) {
+  return apiFetch(`/api/trasferimenti/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ stato }),
+  });
+}
 
 export { FALLBACK_BANNER };
