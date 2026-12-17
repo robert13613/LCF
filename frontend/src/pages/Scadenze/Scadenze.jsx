@@ -1,23 +1,21 @@
 import { useState, useEffect } from 'react';
-import { getScadenze, getTrasferimenti, FALLBACK_BANNER } from '../../services/adminApi.js';
+import { getScadenze, getTrasferimenti, aggiornaTrasferimento, FALLBACK_BANNER } from '../../services/adminApi.js';
+import { getAnagrafiche, nomePunto } from '../../services/anagraficheApi.js';
 import './Scadenze.css';
 
-const PUNTI = [
-  { value: 'tutti', label: 'Tutti i punti (rete)' },
-  { value: 'PR01', label: 'PR01 - Torino Centro' },
-  { value: 'PR02', label: 'PR02 - Porta Palazzo' },
-  { value: 'PR03', label: 'PR03 - San Salvario' },
-  { value: 'PR04', label: 'PR04 - Barriera di Milano' },
-  { value: 'PR07', label: 'PR07 - Aurora' },
-];
-
 export default function Scadenze() {
-  const [punto, setPunto] = useState('PR03');
+  const [punto, setPunto] = useState('PR01');
+  const [punti, setPunti] = useState([]);
+  const [erroreAzione, setErroreAzione] = useState('');
   const [settimana, setSettimana] = useState('');
   const [dati, setDati] = useState(null);
   const [datiTrasferimenti, setDatiTrasferimenti] = useState(null);
   const [fallback, setFallback] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    getAnagrafiche().then((a) => setPunti(a.punti)).catch(() => {});
+  }, []);
 
   useEffect(() => {
     let annullato = false;
@@ -53,7 +51,21 @@ export default function Scadenze() {
     );
   }
 
-  const previsione = dati?.previsione_settimana_successiva || {};
+  const previsione = dati?.previsione_arrivi || {};
+  const fmt = (n, dec = 0) => (n == null ? '—' : Number(n).toLocaleString('it-IT', { maximumFractionDigits: dec }));
+
+  async function cambiaStato(t, stato) {
+    setErroreAzione('');
+    try {
+      const agg = await aggiornaTrasferimento(t.id, stato);
+      setDatiTrasferimenti((d) => ({
+        ...d,
+        trasferimenti: d.trasferimenti.map((x) => (x.id === t.id ? { ...x, stato: agg.stato ?? stato } : x)),
+      }));
+    } catch (e) {
+      setErroreAzione(e.message || 'Operazione non riuscita');
+    }
+  }
   const righe = dati?.righe || [];
   const totali = dati?.totali || {};
   const trasferimenti = datiTrasferimenti?.trasferimenti || [];
@@ -82,8 +94,8 @@ export default function Scadenze() {
           value={punto}
           onChange={(e) => setPunto(e.target.value)}
         >
-          {PUNTI.map((p) => (
-            <option key={p.value} value={p.value}>{p.label}</option>
+          {(punti.length ? punti : [{ id: punto, nome: punto }]).map((p) => (
+            <option key={p.id} value={p.id}>{nomePunto(punti, p.id)}</option>
           ))}
         </select>
         <label className="toolbar-label" htmlFor="scadenze-settimana">Settimana (lunedì)</label>
@@ -98,35 +110,34 @@ export default function Scadenze() {
 
       <section className="scadenze-section">
         <h2 className="section-title">
-          Arrivi previsti della settimana successiva{dati?.punto_nome ? ` — ${dati.punto_nome}` : ''}
+          Arrivi previsti della settimana — {nomePunto(punti, dati?.punto_id || punto)}
         </h2>
         <div className="arrivi-grid">
           <div className="arrivi-card">
             <div className="arrivi-label">Kg donati previsti</div>
-            <div className="arrivi-value">{previsione.donato_kg ?? '—'} kg</div>
-            {previsione.forbice_donato && (
-              <div className="arrivi-range">Forbice: {previsione.forbice_donato}</div>
+            <div className="arrivi-value">{fmt(previsione.kg_previsti)} kg</div>
+            {previsione.intervallo_basso != null && (
+              <div className="arrivi-range">Forbice: tra {fmt(previsione.intervallo_basso)} e {fmt(previsione.intervallo_alto)} kg</div>
             )}
           </div>
           <div className="arrivi-card">
-            <div className="arrivi-label">Kg distribuiti previsti</div>
-            <div className="arrivi-value">{previsione.distribuito_kg ?? '—'} kg</div>
+            <div className="arrivi-label">Quota equa</div>
+            <div className="arrivi-value">{fmt(previsione.quota_equa_kg)} kg</div>
+            {previsione.persone_servite != null && (
+              <div className="arrivi-range">per {fmt(previsione.persone_servite)} persone servite</div>
+            )}
           </div>
           <div className="arrivi-card">
-            <div className="arrivi-label">Copertura stimata</div>
-            <div className="arrivi-value">
-              {previsione.copertura_giorni != null ? `${previsione.copertura_giorni} gg` : '—'}
-              {previsione.copertura_pct != null && (
-                <span className="copertura-ratio">({previsione.copertura_pct}%)</span>
-              )}
-            </div>
+            <div className="arrivi-label">Copertura</div>
+            <div className="arrivi-value">{fmt(previsione.copertura, 2)}</div>
+            <div className="arrivi-range">arrivi previsti / quota equa</div>
           </div>
           <div className="arrivi-card">
             <div className="arrivi-label">Modello</div>
             <div className="arrivi-value">{previsione.modello ?? '—'}</div>
           </div>
           <div className="arrivi-card">
-            <div className="arrivi-label">Settimana rilevata</div>
+            <div className="arrivi-label">Settimana</div>
             <div className="arrivi-value">{dati?.settimana ?? '—'}</div>
           </div>
         </div>
@@ -176,9 +187,9 @@ export default function Scadenze() {
           {trasferimenti.map((t) => (
             <div key={t.id} className="trasferimento-card">
               <div className="trasferimento-route">
-                <span className="da">{t.da_punto_id}</span>
+                <span className="da">{nomePunto(punti, t.da_punto_id)}</span>
                 <span className="freccia">→</span>
-                <span className="a">{t.a_punto_id}</span>
+                <span className="a">{nomePunto(punti, t.a_punto_id)}</span>
               </div>
               <div className="trasferimento-dettaglio">
                 <strong>{t.categoria}</strong> – {t.kg} kg
@@ -189,19 +200,23 @@ export default function Scadenze() {
                 <div className="trasferimento-motivo">{t.messaggio_volontari}</div>
               )}
               <div className="trasferimento-motivo">{t.motivo}</div>
-              <button
-                className="btn-conferma"
-                onClick={() => {
-                  const nuovaLista = trasferimenti.map((item) =>
-                    item.id === t.id ? { ...item, stato: 'confermato' } : item
-                  );
-                  setDatiTrasferimenti({ ...datiTrasferimenti, trasferimenti: nuovaLista });
-                }}
-              >
-                {t.stato === 'confermato' ? 'Confermato' : 'Conferma trasferimento'}
-              </button>
+              {t.stato === 'suggerito' && (
+                <div className="trasferimento-azioni">
+                  <button className="btn-conferma" onClick={() => cambiaStato(t, 'avvisato')}>Organizza</button>
+                  <button className="btn-conferma btn-secondario-tr" onClick={() => cambiaStato(t, 'ignorato')}>Ignora</button>
+                </div>
+              )}
+              {t.stato === 'avvisato' && (
+                <div className="trasferimento-azioni">
+                  <span className="stato-tr">Volontari avvisati</span>
+                  <button className="btn-conferma" onClick={() => cambiaStato(t, 'fatto')}>Segna fatto</button>
+                </div>
+              )}
+              {t.stato === 'fatto' && <span className="stato-tr">Trasferimento fatto</span>}
+              {t.stato === 'ignorato' && <span className="stato-tr">Ignorato</span>}
             </div>
           ))}
+          {erroreAzione && <p className="empty-row">{erroreAzione}</p>}
           {trasferimenti.length === 0 && (
             <p className="empty-row">Nessun trasferimento suggerito per questo punto/settimana.</p>
           )}
