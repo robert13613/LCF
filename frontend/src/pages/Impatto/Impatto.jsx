@@ -1,20 +1,17 @@
 import { useEffect, useState } from 'react';
 import { getImpatto, FALLBACK_BANNER } from '../../services/adminApi.js';
+import { getAnagrafiche, nomePunto } from '../../services/anagraficheApi.js';
 import './Impatto.css';
-
-const PUNTI = [
-  { value: 'Tutti i punti', label: 'Tutti i punti' },
-  { value: 'PR01', label: 'PR01 - Torino Centro' },
-  { value: 'PR02', label: 'PR02 - Porta Palazzo' },
-  { value: 'PR03', label: 'PR03 - San Salvario' },
-  { value: 'PR04', label: 'PR04 - Barriera di Milano' },
-  { value: 'PR07', label: 'PR07 - Aurora' },
-];
 
 export default function Impatto() {
   const [da, setDa] = useState('2025-09');
   const [a, setA] = useState('');
   const [punto, setPunto] = useState('Tutti i punti');
+  const [punti, setPunti] = useState([]);
+
+  useEffect(() => {
+    getAnagrafiche().then((r) => setPunti(r.punti)).catch(() => {});
+  }, []);
   const [dati, setDati] = useState(null);
   const [fallback, setFallback] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -88,8 +85,9 @@ export default function Impatto() {
           value={punto}
           onChange={(e) => setPunto(e.target.value)}
         >
-          {PUNTI.map((p) => (
-            <option key={p.value} value={p.value}>{p.label}</option>
+          <option value="Tutti i punti">Tutti i punti</option>
+          {punti.map((p) => (
+            <option key={p.id} value={p.id}>{nomePunto(punti, p.id)}</option>
           ))}
         </select>
       </div>
