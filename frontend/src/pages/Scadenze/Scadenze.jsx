@@ -3,6 +3,14 @@ import { getScadenze, getTrasferimenti, aggiornaTrasferimento, FALLBACK_BANNER }
 import { getAnagrafiche, nomePunto } from '../../services/anagraficheApi.js';
 import './Scadenze.css';
 
+// Il backend accetta solo un lunedì: qualunque giorno scelto diventa il lunedì della sua settimana.
+function lunediDi(iso) {
+  const d = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return '';
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export default function Scadenze() {
   const [punto, setPunto] = useState('PR01');
   const [punti, setPunti] = useState([]);
@@ -104,7 +112,7 @@ export default function Scadenze() {
           className="toolbar-input"
           type="date"
           value={settimana}
-          onChange={(e) => setSettimana(e.target.value)}
+          onChange={(e) => setSettimana(e.target.value ? lunediDi(e.target.value) : '')}
         />
       </div>
 
