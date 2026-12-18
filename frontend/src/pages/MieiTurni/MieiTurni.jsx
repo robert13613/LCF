@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { getMieiTurni, inviaAssenza } from '../../services/volontarioApi.js';
+import { getMieiTurni, inviaAssenza, oggiApp } from '../../services/volontarioApi.js';
 import './MieiTurni.css';
 
 const STATI_ATTIVI = ['pianificato', 'coperto', 'parziale'];
@@ -37,9 +37,7 @@ function etichettaStato(turno) {
 function dataNelFuturo(valore) {
   if (!valore) return false;
   const dataTurno = new Date(`${valore}T00:00:00`);
-  const oggi = new Date();
-  oggi.setHours(0, 0, 0, 0);
-  return dataTurno >= oggi;
+  return dataTurno >= oggiApp();
 }
 
 function TurnoCard({ turno, storico = false, onSegnalaAssenza }) {

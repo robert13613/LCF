@@ -15,6 +15,34 @@ function formatoData(data) {
   return `${anno}-${mese}-${giorno}`;
 }
 
+// "Oggi" dell'app: in demo il backend vive in un'altra settimana (DATA_RIFERIMENTO), quindi non si usa
+// la data del PC. Il backend, senza 'dal', risponde dal lunedì della sua settimana di riferimento.
+let OGGI_APP = null;
+
+function oggiReale() {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+/** Oggi secondo il backend (demo) oppure oggi vero. */
+export function oggiApp() {
+  return new Date(OGGI_APP || oggiReale());
+}
+
+async function caricaOggiApp() {
+  try {
+    const r = await apiFetch('/api/miei-turni?giorni=1');
+    if (r?.dal) {
+      const lunedi = new Date(`${r.dal}T00:00:00`);
+      const giorni = (oggiReale() - lunedi) / 86400000;
+      // Se il lunedì del backend è quello della settimana vera, vale la data vera; altrimenti siamo in demo.
+      OGGI_APP = giorni >= 0 && giorni < 7 ? oggiReale() : lunedi;
+    }
+  } catch {
+    OGGI_APP = null;
+  }
+}
+
 function creaDatiDimostrativi() {
   const oggi = new Date();
   const inizio = new Date(oggi.getFullYear(), oggi.getMonth(), oggi.getDate());
@@ -73,8 +101,7 @@ function normalizzaTurno(turno) {
 }
 
 function dividiTurni(payload) {
-  const oggi = new Date();
-  oggi.setHours(0, 0, 0, 0);
+  const oggi = oggiApp();
   const limiteStorico = new Date(oggi);
   limiteStorico.setDate(limiteStorico.getDate() - 28);
 
@@ -96,8 +123,8 @@ function dividiTurni(payload) {
 
 /** Legge e separa i turni assegnati secondo la data locale corrente. */
 export async function getMieiTurni() {
-  const oggi = new Date();
-  const oggiLocale = new Date(oggi.getFullYear(), oggi.getMonth(), oggi.getDate());
+  await caricaOggiApp();
+  const oggiLocale = oggiApp();
   const primoGiornoStorico = formatoData(aggiungiGiorni(oggiLocale, -27));
   const oggiIso = formatoData(oggiLocale);
 
